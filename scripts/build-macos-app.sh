@@ -6,26 +6,45 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 cd "$ROOT_DIR"
 
-echo "==> Building release binary (dictor)..."
-cargo build --release --locked
-
-BIN_PATH="$ROOT_DIR/target/release/dictor"
 APP_DIR="$ROOT_DIR/dist/Dictor.app"
 INSTALL_DIR="/Applications/Dictor.app"
 INSTALL_APP=0
+PACKAGE_APP=0
+BUILD_TARGET="${CARGO_BUILD_TARGET:-}"
 
-for arg in "$@"; do
-  case "$arg" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --install)
       INSTALL_APP=1
       ;;
+    --package)
+      PACKAGE_APP=1
+      ;;
+    --target)
+      shift
+      if [ "$#" -eq 0 ]; then
+        echo "Missing value for --target" >&2
+        exit 1
+      fi
+      BUILD_TARGET="$1"
+      ;;
     *)
-      echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--install]" >&2
+      echo "Unknown option: $1" >&2
+      echo "Usage: $0 [--install] [--package] [--target <triple>]" >&2
       exit 1
       ;;
   esac
+  shift
 done
+
+echo "==> Building release binary (dictor)..."
+if [ -n "$BUILD_TARGET" ]; then
+  cargo build --release --locked --target "$BUILD_TARGET"
+  BIN_PATH="$ROOT_DIR/target/$BUILD_TARGET/release/dictor"
+else
+  cargo build --release --locked
+  BIN_PATH="$ROOT_DIR/target/release/dictor"
+fi
 
 echo "==> Staging Dictor.app..."
 rm -rf "$APP_DIR"
@@ -130,4 +149,36 @@ if [ "$INSTALL_APP" -eq 1 ]; then
   echo "==> Done: $INSTALL_DIR"
 else
   echo "==> Built: $APP_DIR (run with --install to copy to $INSTALL_DIR)"
+fi
+
+if [ "$PACKAGE_APP" -eq 1 ]; then
+  ZIP_PATH="$ROOT_DIR/dist/Dictor-macos-arm64.zip"
+  DMG_PATH="$ROOT_DIR/dist/Dictor-macos-arm64.dmg"
+  DMG_STAGE="$ROOT_DIR/dist/.dmg-stage.$$"
+  cleanup_pkg_temps() {
+    rm -rf "$DMG_STAGE"
+  }
+  trap cleanup_pkg_temps EXIT
+
+  echo "==> Packaging $ZIP_PATH..."
+  rm -f "$ZIP_PATH" "$DMG_PATH"
+  ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+
+  echo "==> Packaging $DMG_PATH..."
+  rm -rf "$DMG_STAGE"
+  mkdir -p "$DMG_STAGE"
+  ditto "$APP_DIR" "$DMG_STAGE/Dictor.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  for attempt in 1 2 3; do
+    if hdiutil create -volname "Dictor" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "ERROR: hdiutil create failed after 3 attempts" >&2
+      exit 1
+    fi
+    sleep 2
+  done
+  rm -rf "$DMG_STAGE"
+  echo "==> Packaged: $ZIP_PATH and $DMG_PATH"
 fi

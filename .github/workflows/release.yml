@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --no-deps --all-targets --locked -- -D warnings
+      - name: Test (release)
+        run: cargo test --release --locked
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Stage dictor.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-win | Out-Null
+          Copy-Item "target\release\dictor.exe" "release-win\dictor.exe" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictor-windows-x64
+          path: release-win/dictor.exe
+
+  build-macos:
+    name: Build macOS Apple Silicon (arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --no-deps --all-targets --locked -- -D warnings
+      - name: Test (release)
+        run: cargo test --release --locked
+      - name: Build and package Dictor.app
+        run: bash scripts/build-macos-app.sh --target aarch64-apple-darwin --package
+      - name: Verify architecture and system-only dylibs
+        run: |
+          lipo -archs dist/Dictor.app/Contents/MacOS/dictor | grep -qx "arm64"
+          if otool -L dist/Dictor.app/Contents/MacOS/dictor | tail -n +2 | grep -vE '^[[:space:]]+(/System/Library/|/usr/lib/)'; then
+            echo "Found unexpected non-system dylib dependency!" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictor-macos-arm64
+          path: |
+            dist/Dictor-macos-arm64.zip
+            dist/Dictor-macos-arm64.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dictor-windows-x64
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: dictor-macos-arm64
+          path: release-assets
+      - name: Prepare checksums and license notices
+        run: |
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES.md release-assets/
+          cd release-assets
+          sha256sum dictor.exe Dictor-macos-arm64.zip Dictor-macos-arm64.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Dictor ${{ github.ref_name }} (Windows x64 & macOS Apple Silicon)"
+          generate_release_notes: true
+          body: |
+            ## Диктор (Dictor) ${{ github.ref_name }} — Windows x64 & macOS Apple Silicon
+
+            Автономное десктоп-приложение на чистом **Rust** (`tinyasr` Zipformer2 `en-ru-uk` + `Silero VAD`) без Python, Electron, FFmpeg и видеокарты (**0 ГБ VRAM**).
+
+            ### Скачать
+            - **Windows 10/11 x64:** [`dictor.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/dictor.exe) — портативный единый `.exe` со встроенными весами.
+            - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
+              *Примечание для macOS:* бандл подписан локальной ad-hoc подписью без Apple Developer нотаризации — при первом запуске откройте через ПКМ → «Открыть» или выполните `xattr -cr /Applications/Dictor.app`, затем выдайте права «Микрофон» и «Универсальный доступ» (Accessibility).
+
+            ### Что нового
+            - Нативный порт под **macOS Apple Silicon** (`AppKit`, `CGEventTap`, `CoreAudio`, гибридная иконка Dock/Menu Bar, `NSPasteboard` с `TransientType`).
+            - **Параллельная работа диктовки и импорта аудиофайлов** на Windows и macOS (`tinyasr-dictation` + фоновый `tinyasr-import` поверх общего `Arc<Models>`): распознавание аудиофайлов и живая диктовка больше не блокируют друг друга.
+            - Проверка контрольных сумм: см. `SHA256SUMS.txt`; лицензии и исходники — `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`.
+          files: release-assets/*
