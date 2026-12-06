@@ -294,7 +294,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
     }
     assert!(
         dictation_finished_before_file,
-        "expected dictation session to finish while the 15s file import was still running"
+        "expected dictation session to finish while the 45s file import was still running"
     );
 
     // 2. Повторный TranscribeFile поверх активного импорта отклоняется немедленно,
@@ -330,7 +330,7 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
     }
 
     worker.send(AsrCommand::TranscribeFile {
-        path: short_wav,
+        path: short_wav.clone(),
         language: LanguageMode::Ru,
         cancel: Arc::new(AtomicBool::new(false)),
     });
@@ -342,6 +342,56 @@ fn concurrent_file_import_and_dictation_do_not_block_each_other() {
             }
             AsrUiEvent::FileProgress(_) => {}
             other => panic!("unexpected event on third import: {other:?}"),
+        }
+    }
+
+    // 3. Обратный порядок: пока активна открытая сессия диктовки, импорт файла
+    // стартует и завершается до остановки диктовки, не прерывая её.
+    let active_recording = Recording::new(&dir);
+    let mut active_writer =
+        RecordingWriter::create(active_recording.clone()).expect("create open dictation wav");
+    active_writer
+        .append(&vec![0.0_f32; 8_000])
+        .expect("append initial dictation PCM");
+
+    worker.send(AsrCommand::StartSession {
+        session_id: 77,
+        language_mode: LanguageMode::Auto,
+        cancel_flag: Arc::new(AtomicBool::new(false)),
+        recording: active_recording,
+        draft_path: None,
+    });
+    worker.send(AsrCommand::TranscribeFile {
+        path: short_wav,
+        language: LanguageMode::Ru,
+        cancel: Arc::new(AtomicBool::new(false)),
+    });
+
+    loop {
+        match rx
+            .recv_deadline(Instant::now() + Duration::from_secs(15))
+            .expect("import completes while dictation is active")
+        {
+            AsrUiEvent::FileFinished(res) => {
+                assert_eq!(res.unwrap(), Some(String::new()));
+                break;
+            }
+            AsrUiEvent::FileProgress(_) | AsrUiEvent::Partial { .. } => {}
+            other => panic!("unexpected event while dictation remained open: {other:?}"),
+        }
+    }
+
+    active_writer.finish().expect("finalize open dictation WAV");
+    worker.send(AsrCommand::FinishSession { session_id: 77 });
+    loop {
+        match rx
+            .recv_deadline(Instant::now() + Duration::from_secs(15))
+            .expect("open dictation completes after concurrent import")
+        {
+            AsrUiEvent::Completed { session_id: 77, .. } => break,
+            AsrUiEvent::Partial { .. } => {}
+            AsrUiEvent::Failed { error, .. } => panic!("open dictation failed: {error}"),
+            other => panic!("unexpected event finalizing open dictation: {other:?}"),
         }
     }
 

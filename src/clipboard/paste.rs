@@ -174,8 +174,11 @@ mod imp {
                     }
                     return Err("Не удалось прочитать буфер обмена".into());
                 }
-                if matches!(format, 3 | 12 | 0x0080..=0x008E | 0x0200..=0x03FF) {
-                    return Err("Содержимое буфера обмена нельзя сохранить. Фраза доступна в трее.".into());
+                // Сохраняем стандартные переносимые форматы и зарегистрированные HGLOBAL-форматы (RTF, HTML и т.д.).
+                if !matches!(format, 1..=2 | 4..=17 | 0xC000..=0xFFFF) {
+                    return Err(
+                        "Формат буфера обмена нельзя сохранить. Фраза доступна в трее.".into(),
+                    );
                 }
                 let source =
                     unsafe { GetClipboardData(format) }.map_err(|error| error.to_string())?;

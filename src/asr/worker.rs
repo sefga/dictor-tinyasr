@@ -161,6 +161,9 @@ impl AsrWorkerHandle {
                     .is_err()
                 {
                     self.import_busy.store(false, Ordering::Release);
+                    (self.emit)(AsrUiEvent::FileFinished(Err(
+                        "Поток распознавания файлов остановлен.".into(),
+                    )));
                 }
             }
             AsrCommand::StartSession {
@@ -533,6 +536,42 @@ fn run_dictation_loop(
             DictationCommand::Shutdown => {
                 break;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disconnected_import_channel_releases_busy_slot_and_reports_error() {
+        let (dictation_tx, _dictation_rx) = unbounded();
+        let (import_tx, import_rx) = unbounded();
+        drop(import_rx);
+
+        let (ev_tx, ev_rx) = unbounded();
+        let handle = AsrWorkerHandle {
+            dictation_tx,
+            import_tx,
+            import_busy: Arc::new(AtomicBool::new(false)),
+            emit: Arc::new(move |ev| {
+                let _ = ev_tx.send(ev);
+            }),
+            dictation_join: None,
+            import_join: None,
+        };
+
+        handle.send(AsrCommand::TranscribeFile {
+            path: PathBuf::from("missing.wav"),
+            language: LanguageMode::Auto,
+            cancel: Arc::new(AtomicBool::new(false)),
+        });
+
+        assert!(!handle.import_busy.load(Ordering::Acquire));
+        match ev_rx.try_recv().expect("error event emitted") {
+            AsrUiEvent::FileFinished(Err(err)) => assert!(!err.is_empty()),
+            other => panic!("unexpected event: {other:?}"),
         }
     }
 }
