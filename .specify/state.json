@@ -1,39 +1,34 @@
 {
-  "active": true,
-  "taskScope": "Единая версия TinyASR с русским и английским, диктовкой из 001 и устойчивостью из 002",
-  "phase": "AWAITING_MANUAL_ACCEPTANCE",
-  "featureDir": "specs/002-resilience-and-weak-cpu",
+  "active": false,
+  "taskScope": "Безопасное обновление Dictor.app, стабильная подпись сертификатом и исправление петли/зависания Accessibility и CGEventTap",
+  "phase": "COMPLETE",
+  "featureDir": "specs/005-safe-update-and-accessibility",
   "allowedFiles": [
-    "Cargo.toml",
-    "Cargo.lock",
-    "src/storage/mod.rs",
-    "src/storage/paths.rs",
-    "src/storage/config.rs",
-    "src/storage/draft.rs",
-    "src/storage/logger.rs",
-    "src/audio/capture.rs",
-    "src/asr/engine.rs",
-    "src/asr/formatting.rs",
-    "src/asr/worker.rs",
-    "src/clipboard/paste.rs",
+    "src/hotkey/macos_tap.rs",
+    "src/ui/macos/settings.rs",
     "src/app/coordinator.rs",
-    "specs/002-resilience-and-weak-cpu/**",
+    "scripts/build-macos-app.sh",
+    "specs/005-safe-update-and-accessibility/**",
     ".specify/state.json"
   ],
   "verificationRequired": [
-    "cargo clippy --no-deps --all-targets -- -D warnings",
-    "cargo test",
-    "cargo test --release",
-    "cargo build --release (size <= 50 MB, zero non-system DLLs via dumpbin)",
-    "Manual quickstart acceptance on weak PC / live mic / screenshot / crash recovery"
+    "cargo check --target x86_64-pc-windows-msvc --all-targets --locked --offline",
+    "cargo clippy --no-deps --all-targets --locked --offline -- -D warnings",
+    "cargo test --release --locked --offline",
+    "bash scripts/build-macos-app.sh --install",
+    "codesign -dvvv /Applications/Dictor.app (signed by Dictor Local Signing)",
+    "codesign --verify --deep --strict /Applications/Dictor.app",
+    "otool -L /Applications/Dictor.app/Contents/MacOS/dictor"
   ],
   "verificationEvidence": {
-    "cargo_check_and_clippy": "PASS",
-    "cargo_test_debug_and_release": "PASS (28 tests in each profile, plus speech fixtures)",
-    "release": "PASS (36982272 bytes, only system imports, SHA-256 59b45bbc59b3b3be619378136378aa3380555f0b8ef2074b21a41151a5e25cd0)",
-    "desktop": "PASS (three language options, microphone meter, single instance, draft restored into history)",
-    "manual_quickstart_acceptance": "PENDING physical shortcut across target apps and long running dictation on the affected PC"
+    "windowsCheck": "passed (exit 0)",
+    "clippyStrict": "passed (exit 0, -D warnings)",
+    "cargoTestDebug": "passed (33 unit + 3 asr_smoke, 2 ignored)",
+    "cargoTestRelease": "passed (33 unit + 3 asr_smoke, 2 ignored)",
+    "codesignVerify": "passed (Authority=Dictor Local Signing, designated requirement bound to certificate leaf without CDHash)",
+    "otoolL": "only /System/Library/Frameworks and /usr/lib",
+    "runtimeLaunch": "passed (Dictor.app bundle launches and runs without tccd Accessibility loop)"
   },
-  "tasksCompleted": 15,
-  "tasksTotal": 16
+  "tasksCompleted": 5,
+  "tasksTotal": 5
 }
