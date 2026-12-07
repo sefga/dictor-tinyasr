@@ -66,7 +66,7 @@ impl ImportWindow {
                 .map_err(|error| error.to_string())?
                 .into();
             let class = w!("DictorFileImport");
-            let icon = super::icon::app_icon(instance);
+            let icon = crate::ui::icon::app_icon(instance);
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(window_proc),

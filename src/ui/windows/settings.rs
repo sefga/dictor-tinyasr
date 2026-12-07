@@ -199,7 +199,7 @@ impl SettingsWindow {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(settings_wnd_proc),
                 hInstance: hinst.into(),
-                hIcon: super::icon::app_icon(hinst.into()),
+                hIcon: crate::ui::icon::app_icon(hinst.into()),
                 hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut _),
                 lpszClassName: PCWSTR(class_w.as_ptr()),
                 ..Default::default()

@@ -1,6 +1,6 @@
 use crate::clipboard::paste::copy_text_to_clipboard;
 use crate::storage::history::HistoryItem;
-use crate::ui::WM_APP_TRAY_CALLBACK;
+use super::WM_APP_TRAY_CALLBACK;
 use crate::ui::icon::{IconState, create_status_icon};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -72,7 +72,7 @@ impl TrayController {
     pub fn install(hwnd: HWND) -> Result<Self, String> {
         let icon_idle = unsafe {
             GetModuleHandleW(None)
-                .and_then(|instance| CopyIcon(super::icon::app_icon(instance.into())))
+                .and_then(|instance| CopyIcon(crate::ui::icon::app_icon(instance.into())))
         }
         .ok()
         .map_or_else(|| create_status_icon(IconState::Idle), Ok)?;
