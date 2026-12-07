@@ -10,12 +10,26 @@
 
 Внутри одного бинарного файла (~37 МиБ: портативный [dictor.exe](dist/dictor.exe) на Windows или нативный бандл `Dictor.app` на macOS) уже встроены веса нейросети **[tinyasr](https://github.com/dkaraush/tinyasr) (`en-ru-uk`, Zipformer2)** со встроенной пунктуацией и заглавными буквами, а также **Silero VAD**.
 
+<p align="center">
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe"><img src="assets/badges/download-windows.svg" alt="Скачать для Windows — dictor.exe (x64)" height="68" /></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Скачать для Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
+  <br />
+  <sub>
+    Актуальный релиз: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><b>v0.2.0</b></a> ·
+    Mac (ZIP-архив): <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip"><code>Dictor-macos-arm64.zip</code></a> ·
+    Windows из репозитория: <a href="dist/dictor.exe"><code>dist/dictor.exe</code></a> ·
+    <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
+  </sub>
+</p>
+
 ---
 
 ## English Summary (for search & global users)
 
 **Dictor** is a **Rust-based** (`100% native Rust + Win32/Direct2D/WASAPI` on Windows and `AppKit/CGEvent/CoreAudio` on macOS), single-binary offline speech-to-text & audio transcription app for **Windows 10/11 x64** and **macOS (Apple Silicon)**, powered by **[tinyasr](https://github.com/dkaraush/tinyasr)** (**Zipformer2 `en-ru-uk`**, 63M params, `int4`) and **Silero VAD**.
 
+- **One-click download**: [Windows x64 (`dictor.exe`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · [macOS Apple Silicon (`Dictor-macos-arm64.dmg`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) · [macOS ZIP](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip) · [All release assets](https://github.com/sefga/dictor-tinyasr/releases/latest)
 - **Zero dependencies**: single portable ~37 MiB `dictor.exe` on Windows (static CRT `+crt-static`, no `VCRUNTIME140.dll`) and self-contained `Dictor.app` on macOS (system frameworks only; no Python, no Electron, no GPU/CUDA required).
 - **Built for weak / low-end CPUs**: reserves at least 1 CPU core for OS/audio (`threads = (cores - 1).clamp(1, 4)`), automatically enables `low_cpu` mode on `<= 4` logical cores while preserving full `beam = 4` finalization, defaults to `Auto (RU + EN)` for lower decoder load, and uses high-priority audio capture (`MMCSS "Audio"` on Windows, lock-free packet pooling across platforms) to survive `Xrun` bursts without losing speech.
 - **Data-safe & offline**: incremental WAV checkpointing + crash recovery, 15-minute hands-free cap, multi-format clipboard snapshot/restore (preserves screenshots/files/HTML/RTF), and pure-Rust offline file transcription via `Symphonia` (`MP3`, `Opus`, `M4A`, `WAV`, `FLAC`, `AAC`, `OGG`, `AIFF`, `CAF`, `MP4`, `WebM`, `MKV`).
@@ -25,13 +39,15 @@
 
 ## Скачать и запустить
 
-- **Windows — готовый `.exe` в релизах:** [GitHub Releases — скачать `dictor.exe`](https://github.com/sefga/dictor-tinyasr/releases/latest) *(приложены `dictor.exe`, `SHA256SUMS.txt`, `LICENSE`, `NOTICE` и исходный код)*
-- **Windows — готовый `.exe` прямо в репозитории:** [`dist/dictor.exe`](dist/dictor.exe)
-- **macOS (Apple Silicon) — готовый бандл в релизах:** [GitHub Releases — скачать `Dictor-macos-arm64.dmg` / `Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/latest) *(`Dictor.app`; также собирается одной командой из исходников — см. [Локальная сборка из исходников](#локальная-сборка-из-исходников))*
+- **Windows 10/11 x64 (в 1 клик):** [`dictor.exe` (GitHub Releases)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · зеркало в репозитории: [`dist/dictor.exe`](dist/dictor.exe)
+- **macOS Apple Silicon (в 1 клик):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip) *(`Dictor.app`; также собирается одной командой из исходников — см. [Локальная сборка из исходников](#локальная-сборка-из-исходников))*
+- **Все файлы релиза и контрольные суммы:** [GitHub Releases (`v0.2.0`)](https://github.com/sefga/dictor-tinyasr/releases/latest) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt) *(включает `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` и исходный код)*
 
-На Windows установка не требуется: скачайте `dictor.exe` и запустите. На macOS перетащите `Dictor.app` в `/Applications`; так как релизный бандл подписан локальной ad-hoc подписью без Apple Developer нотаризации, при первом запуске откройте приложение через ПКМ → «Открыть» (или выполните `xattr -cr /Applications/Dictor.app`). Настроек и баз рядом с бинарником не создаётся. Все пользовательские настройки, история последних 10 фраз, резервные WAV-записи и технический лог (без текста речи) хранятся в:
-- **Windows:** `%APPDATA%\TinyASR Desktop`
-- **macOS:** `~/Library/Application Support/TinyASR Desktop`
+**Запуск после скачивания:**
+- **Windows:** установка не требуется — скачайте `dictor.exe` и запустите (данные и настройки хранятся в `%APPDATA%\TinyASR Desktop`).
+- **macOS:** откройте `.dmg` и перетащите `Dictor.app` в `/Applications`; так как релизный бандл подписан локальной ad-hoc подписью без Apple Developer нотаризации, при первом запуске откройте приложение через **ПКМ → «Открыть»** (или выполните `xattr -cr /Applications/Dictor.app`), затем выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). Данные хранятся в `~/Library/Application Support/TinyASR Desktop`.
+
+Настроек и баз рядом с бинарником не создаётся. В каталоге данных приложения хранятся пользовательские настройки, история последних 10 фраз, резервные WAV-записи и технический лог (строго без текста речи).
 
 ---
 
@@ -76,7 +92,14 @@
 
 ## Локальная сборка из исходников
 
-В репозитории уже присутствуют исходники `vendor/tinyasr` и сжатые веса моделей в `assets/models/`.
+В репозитории уже присутствуют исходники `vendor/tinyasr` и сжатые веса моделей в `assets/models/`. Платформенные части разделены через `#[cfg(target_os = ...)]` — при сборке под Windows код macOS не компилируется, и наоборот:
+
+| Слой | Общее ядро | Windows (`x64`) | macOS (`Apple Silicon`) |
+| :--- | :--- | :--- | :--- |
+| **Интерфейс (UI)** | `src/ui/icon.rs`, `src/ui/mod.rs` | `src/ui/windows/` | `src/ui/macos/` |
+| **Горячие клавиши** | `src/hotkey/state.rs`, `binding.rs` | `src/hotkey/win32_hook.rs` | `src/hotkey/macos_tap.rs` |
+| **Системные адаптеры** | `src/asr/`, `src/audio/`, `src/storage/`, `src/app/` | Win32-ветки в `clipboard/paste.rs`, `single_instance.rs`, `autostart.rs` | AppKit/CGEvent-ветки в `clipboard/paste.rs`, `single_instance.rs`, `autostart.rs` |
+| **Ресурсы и сборка** | `Cargo.toml`, `build.rs` | `assets/dictor.*`, `assets/app.manifest`, `.cargo/config.toml` | `assets/macos/`, `scripts/build-macos-app.sh` |
 
 ### Windows 10/11 x64
 
@@ -105,7 +128,7 @@ bash scripts/build-macos-app.sh --package # + упакует .zip и .dmg в dis
 
 При первом запуске на macOS откроется окно настроек с подсказкой для выдачи прав **Специальные возможности** (*Accessibility* — для глобального `CGEventTap` и автовставки `Cmd+V`), а при первой записи система запросит доступ к **Микрофону**. В фоне приложение работает из строки меню (`Menu Bar`), а при открытии «Настроек» или «Распознавания аудио» отображается и в Dock / `Cmd+Tab`.
 
-Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md).
+Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md) · [Безопасное обновление и Accessibility на macOS](specs/005-safe-update-and-accessibility/spec.md).
 
 ---
 
