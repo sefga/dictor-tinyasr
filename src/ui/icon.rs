@@ -79,7 +79,7 @@ mod imp {
         const SIZE: usize = 32;
         let rgba = render_status_rgba(state);
         let mut pixels = vec![0_u32; SIZE * SIZE];
-        for (i, chunk) in rgba.chunks_exact(4).enumerate() {
+        for (i, chunk) in rgba.as_chunks::<4>().0.iter().enumerate() {
             let (r, g, b, a) = (chunk[0] as u32, chunk[1] as u32, chunk[2] as u32, chunk[3] as u32);
             let pr = (r * a) / 255;
             let pg = (g * a) / 255;
