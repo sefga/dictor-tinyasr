@@ -103,7 +103,7 @@ description: "Actionable task list for 006-one-click-updater implementation"
 
 **Purpose**: Итоговая верификация, кросс-проверка, контроль размера бинарника и соответствие Scope Lock
 
-- [ ] T023 [P] Проверить `cargo check --target x86_64-apple-darwin --locked --offline` (кросс-компиляция macOS UI/update-кода) — *на Windows-машине заблокировано отсутствием `objc2-cloud-kit v0.3.2` в локальном offline-кэше Cargo; требует проверки в macOS-окружении / CI `build-macos`*
+- [X] T023 [P] Проверить сборку/clippy/тесты/упаковку macOS (`aarch64-apple-darwin`) — **пройдено** в CI (`macos-15`, run `48013234716`: Check, Clippy `-D warnings`, Test release, `build-macos-app.sh --package`, `lipo` + `otool -L`)
 - [X] T024 Выполнить полный набор проверок качества и сборки на Windows (`cargo check --all-targets --locked --offline`, `cargo clippy --no-deps --all-targets --locked --offline -- -D warnings`, `cargo test --release --locked --offline`, `cargo build --release --locked --offline`), сверить прирост размера `target/release/dictor.exe` против критерия `SC-005` и убедиться в отсутствии лишних изменений в `Cargo.lock`
 
 ---

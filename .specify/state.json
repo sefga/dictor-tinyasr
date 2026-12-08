@@ -1,7 +1,7 @@
 {
   "active": false,
   "taskScope": "Кроссплатформенный механизм обновления в один клик (Windows dictor.exe и macOS Dictor.app) без установки",
-  "phase": "VERIFIED_WINDOWS_MACOS_PENDING_HOST",
+  "phase": "DONE",
   "featureDir": "specs/006-one-click-updater",
   "allowedFiles": [
     "Cargo.toml",
@@ -57,11 +57,11 @@
       "summary": "Only Windows system DLLs including winhttp.dll and bcrypt.dll; +crt-static preserved"
     },
     "cargoCheckMacosTarget": {
-      "status": "NOT VERIFIED",
-      "exitCode": 1,
-      "summary": "Blocked on Windows offline Cargo cache: failed to download objc2-cloud-kit v0.3.2 with --offline; requires macOS host or CI build-macos"
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "Verified in GitHub Actions macOS Apple Silicon (macos-15, run 48013234716): Check, Clippy (-D warnings), Test release, Dictor.app packaging, lipo arm64, and otool -L passed"
     }
   },
-  "tasksCompleted": 23,
+  "tasksCompleted": 24,
   "tasksTotal": 24
 }
