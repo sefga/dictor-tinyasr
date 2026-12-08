@@ -1,7 +1,7 @@
 {
-  "active": true,
+  "active": false,
   "taskScope": "Доработка интерфейса macOS для полного визуального единства с Windows, живой смены темы, корректного открытия и подтверждённой сборки на macos-15",
-  "phase": "IMPLEMENTING",
+  "phase": "DONE",
   "featureDir": "specs/008-macos-ui-parity",
   "allowedFiles": [
     "src/ui/macos/widgets.rs",
@@ -17,7 +17,14 @@
     "cargo test --release --locked --offline",
     "gh run watch (ci.yml macos-15 & windows)"
   ],
-  "verificationEvidence": {},
-  "tasksCompleted": 0,
+  "verificationEvidence": {
+    "cargoCheckWindows": "PASS (0 errors, vendor/tinyasr LangInfo::code0 dead_code warning only)",
+    "cargoClippyWindows": "PASS (0 warnings with -D warnings on crate targets)",
+    "cargoTestReleaseWindows": "PASS (50 unit + 3 asr_smoke [2 fixture-dependent ignored] + 4 update_smoke [1 network-dependent ignored], 0 failed)",
+    "cargoBuildReleaseWindows": "PASS (target/release/dictor.exe = 39089152 bytes)",
+    "cargoDiffDeps": "Cargo.toml and Cargo.lock unmodified",
+    "githubActionsCI": "PASS run 48091591384 on commit b42a1bd (macOS Apple Silicon arm64 ID 147577788986: Check, Clippy -D warnings, Test release [46 unit + 3 asr_smoke + 4 update_smoke], Build and package Dictor.app [Dictor-macos-arm64.zip/.dmg], lipo=arm64, otool -L system Frameworks & /usr/lib only; Windows x86_64-pc-windows-msvc ID 147577793495: Check, Clippy, Test, Build, Upload)"
+  },
+  "tasksCompleted": 10,
   "tasksTotal": 10
 }

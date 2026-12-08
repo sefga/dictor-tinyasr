@@ -39,6 +39,6 @@
 **Goal**: Провести реальную компиляцию, `clippy -D warnings`, тесты и упаковку `Dictor.app` на раннере `macos-15` в GitHub Actions, устранить любые замечания компилятора и подтвердить чистоту Windows.
 
 - [X] T007 Проверить локально на Windows `git diff -- Cargo.toml Cargo.lock`, `cargo check --all-targets --locked --offline`, `cargo clippy --no-deps --all-targets --locked --offline -- -D warnings` и `cargo test --release --locked --offline` (FR-007, SC-004).
-- [ ] T008 [US3] Зафиксировать изменения UI и спецификаций в `git` и отправить в `origin/master`, запустив CI workflow `.github/workflows/ci.yml` (FR-008, SC-003).
-- [ ] T009 [US3] Проконтролировать выполнение `macos-15` и `windows-latest` в GitHub Actions (`gh run watch`), при наличии ошибок/предупреждений в `src/ui/macos/*` исправить их, повторно проверить и довести оба job до `success` (включая `build-macos-app.sh`, `lipo`, `otool -L`) (FR-008, SC-003).
-- [ ] T010 Провести `speckit-converge` и заполнить доказательства `verificationEvidence` в `.specify/state.json` (SC-001..SC-004).
+- [X] T008 [US3] Зафиксировать изменения UI и спецификаций в `git` и отправить в `origin/master`, запустив CI workflow `.github/workflows/ci.yml` (FR-008, SC-003).
+- [X] T009 [US3] Проконтролировать выполнение `macos-15` и `windows-latest` в GitHub Actions (`gh run watch`), при наличии ошибок/предупреждений в `src/ui/macos/*` исправить их, повторно проверить и довести оба job до `success` (включая `build-macos-app.sh`, `lipo`, `otool -L`) (FR-008, SC-003).
+- [X] T010 Провести `speckit-converge` и заполнить доказательства `verificationEvidence` в `.specify/state.json` (SC-001..SC-004).
