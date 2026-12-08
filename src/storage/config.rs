@@ -59,6 +59,8 @@ pub struct UserConfig {
     pub sound_cues: bool,
     pub autostart: bool,
     pub persist_history: bool,
+    pub auto_check_updates: bool,
+    pub last_update_check_unix_ms: u64,
 }
 
 impl Default for UserConfig {
@@ -75,6 +77,8 @@ impl Default for UserConfig {
             sound_cues: true,
             autostart: false,
             persist_history: true,
+            auto_check_updates: true,
+            last_update_check_unix_ms: 0,
         }
     }
 }
@@ -183,5 +187,15 @@ mod tests {
         assert_eq!(LanguageMode::Auto.tinyasr_langs(), &["ru", "en"]);
         assert_eq!(LanguageMode::Ru.tinyasr_langs(), &["ru"]);
         assert_eq!(LanguageMode::En.tinyasr_langs(), &["en"]);
+    }
+
+    #[test]
+    fn older_config_without_update_fields_defaults_safely() {
+        let json = r#"{"first_run_completed":true,"sound_cues":false}"#;
+        let config: UserConfig = serde_json::from_str(json).expect("deserialize old config");
+        assert!(config.auto_check_updates);
+        assert_eq!(config.last_update_check_unix_ms, 0);
+        assert!(config.first_run_completed);
+        assert!(!config.sound_cues);
     }
 }

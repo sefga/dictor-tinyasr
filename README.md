@@ -4,6 +4,7 @@
 [![Engine: tinyasr](https://img.shields.io/badge/Model-tinyasr%20(Zipformer2%20en--ru--uk)-blue.svg)](#нейросеть-и-стек)
 [![VAD: Silero VAD](https://img.shields.io/badge/VAD-Silero%20VAD-green.svg)](#нейросеть-и-стек)
 [![Platform: Windows x64 | macOS](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20Apple%20Silicon-0078D6.svg)](#скачать-и-запустить)
+[![Latest Release](https://img.shields.io/github/v/release/sefga/dictor-tinyasr?label=Release&color=2563EB)](https://github.com/sefga/dictor-tinyasr/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-brightgreen.svg)](LICENSE)
 
 **Диктор (Dictor)** — десктоп-приложение для **Windows 10/11 x64** и **macOS (Apple Silicon)** на чистом **Rust**, которое превращает речь с микрофона в текст в любом окне (ChatGPT, Obsidian, Codex, Telegram, редакторы, терминалы) по горячей клавише и расшифровывает аудиофайлы **полностью офлайн**, без Python, Electron, FFmpeg, локальных серверов и видеокарты (**0 ГБ VRAM**).
@@ -16,7 +17,7 @@
   <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Скачать для Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
   <br />
   <sub>
-    Актуальный релиз: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><b>v0.2.0</b></a> ·
+    Актуальный релиз: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Последний релиз" valign="middle" /></a> ·
     Mac (ZIP-архив): <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip"><code>Dictor-macos-arm64.zip</code></a> ·
     Windows из репозитория: <a href="dist/dictor.exe"><code>dist/dictor.exe</code></a> ·
     <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
@@ -41,7 +42,7 @@
 
 - **Windows 10/11 x64 (в 1 клик):** [`dictor.exe` (GitHub Releases)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · зеркало в репозитории: [`dist/dictor.exe`](dist/dictor.exe)
 - **macOS Apple Silicon (в 1 клик):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip) *(`Dictor.app`; также собирается одной командой из исходников — см. [Локальная сборка из исходников](#локальная-сборка-из-исходников))*
-- **Все файлы релиза и контрольные суммы:** [GitHub Releases (`v0.2.0`)](https://github.com/sefga/dictor-tinyasr/releases/latest) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt) *(включает `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` и исходный код)*
+- **Все файлы последнего релиза и контрольные суммы:** [GitHub Releases (`latest`)](https://github.com/sefga/dictor-tinyasr/releases/latest) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt) *(включает `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` и исходный код)*
 
 **Запуск после скачивания:**
 - **Windows:** установка не требуется — скачайте `dictor.exe` и запустите (данные и настройки хранятся в `%APPDATA%\TinyASR Desktop`).
@@ -87,6 +88,7 @@
   - Восстановление незавершённого `draft.json` при старте;
   - Компактный ротируемый лог технических событий `app.log` (строго без записи распознанного текста и аудио).
 - **Распознавание аудиофайлов офлайн (параллельно с диктовкой):** откройте *«Распознать аудио…»* в настройках или *«Распознать аудиофайл…»* в трее, перетащите файл в окно (или выберите в проводнике). Поддерживаются **MP3, Opus, M4A (AAC-LC и ALAC), WAV, FLAC, AAC, Ogg Vorbis, AIFF, CAF**, а также совместимые аудиодорожки **MP4, WebM и MKV**. *(Форматы AMR, WMA и проприетарные форматы диктофонов не поддерживаются.)* Расшифровка файла идёт в отдельном фоновом ASR-потоке (`tinyasr-import` с пониженным приоритетом CPU) поверх общей модели `Arc<Models>` и **не блокирует живую диктовку** (`tinyasr-dictation`) — как на Windows, так и на macOS можно одновременно расшифровывать длинный файл и диктовать текст горячей клавишей. Исходный файл открывается только на чтение; результат можно скопировать или сохранить в UTF-8 `.txt`.
+- **Обновление в один клик (без установщика):** тихая read-only проверка стабильных релизов на GitHub раз в 24 часа (отключается в Настройках, без телеметрии), сверка `SHA256SUMS.txt`, ожидание окончания активной диктовки/импорта и атомарная замена `dictor.exe` или `Dictor.app` с сохранением имени файла, настроек и резервным `.bak`-откатом.
 
 ---
 
@@ -128,7 +130,7 @@ bash scripts/build-macos-app.sh --package # + упакует .zip и .dmg в dis
 
 При первом запуске на macOS откроется окно настроек с подсказкой для выдачи прав **Специальные возможности** (*Accessibility* — для глобального `CGEventTap` и автовставки `Cmd+V`), а при первой записи система запросит доступ к **Микрофону**. В фоне приложение работает из строки меню (`Menu Bar`), а при открытии «Настроек» или «Распознавания аудио» отображается и в Dock / `Cmd+Tab`.
 
-Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md) · [Безопасное обновление и Accessibility на macOS](specs/005-safe-update-and-accessibility/spec.md).
+Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md) · [Безопасное обновление и Accessibility на macOS](specs/005-safe-update-and-accessibility/spec.md) · [Обновление в один клик](specs/006-one-click-updater/spec.md).
 
 ---
 

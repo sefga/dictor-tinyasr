@@ -1,12 +1,13 @@
 use crate::clipboard::paste::copy_text_to_clipboard;
 use crate::storage::history::HistoryItem;
 use super::WM_APP_TRAY_CALLBACK;
-use crate::ui::icon::{IconState, create_status_icon};
+use crate::ui::icon::{IconState, create_status_icon, create_status_icon_with_badge};
+use crate::update::UpdateStatus;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CopyIcon, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU,
@@ -21,6 +22,7 @@ pub const CMD_EXIT: usize = 1003;
 const CMD_OPEN_RECORDINGS: usize = 1004;
 const CMD_RECOVER_RECORDING: usize = 1005;
 const CMD_IMPORT_AUDIO: usize = 1006;
+const CMD_TRIGGER_UPDATE: usize = 1007;
 pub const CMD_HISTORY_BASE: usize = 2000;
 
 pub enum TrayAction {
@@ -30,15 +32,19 @@ pub enum TrayAction {
     OpenRecordings,
     RecoverRecording,
     ImportAudio,
+    TriggerUpdate,
     Exit,
 }
 
 pub struct TrayController {
     hwnd: HWND,
     icon_idle: HICON,
+    icon_idle_update: HICON,
     icon_listening: HICON,
     icon_paused: HICON,
     current_state: IconState,
+    update_status: UpdateStatus,
+    notified_tag: Option<String>,
     installed: bool,
 }
 
@@ -76,6 +82,7 @@ impl TrayController {
         }
         .ok()
         .map_or_else(|| create_status_icon(IconState::Idle), Ok)?;
+        let icon_idle_update = create_status_icon_with_badge(IconState::Idle, true)?;
         let icon_listening = create_status_icon(IconState::Listening)?;
         let icon_paused = create_status_icon(IconState::Paused)?;
 
@@ -93,6 +100,7 @@ impl TrayController {
         unsafe {
             if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
                 let _ = DestroyIcon(icon_idle);
+                let _ = DestroyIcon(icon_idle_update);
                 let _ = DestroyIcon(icon_listening);
                 let _ = DestroyIcon(icon_paused);
                 return Err("Не удалось добавить иконку в системный трей".into());
@@ -102,9 +110,12 @@ impl TrayController {
         Ok(Self {
             hwnd,
             icon_idle,
+            icon_idle_update,
             icon_listening,
             icon_paused,
             current_state: IconState::Idle,
+            update_status: UpdateStatus::Idle,
+            notified_tag: None,
             installed: true,
         })
     }
@@ -115,7 +126,17 @@ impl TrayController {
         }
         self.current_state = state;
         let (hicon, tip) = match state {
-            IconState::Idle => (self.icon_idle, format!("Диктор — Нажмите {hotkey_label}")),
+            IconState::Idle => {
+                if self.update_status.has_tray_badge() {
+                    let tip = match self.update_status.available_target() {
+                        Some(target) => format!("Диктор — Доступно обновление {}", target.tag),
+                        None => "Диктор — Обновление...".to_string(),
+                    };
+                    (self.icon_idle_update, tip)
+                } else {
+                    (self.icon_idle, format!("Диктор — Нажмите {hotkey_label}"))
+                }
+            }
             IconState::Listening => (self.icon_listening, "Диктор — Идёт запись...".to_string()),
             IconState::Paused => (self.icon_paused, "Диктор — Перехват на паузе".to_string()),
         };
@@ -130,6 +151,37 @@ impl TrayController {
         copy_wide_slice(&mut nid.szTip, &tip);
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        }
+    }
+
+    pub fn set_update_status(&mut self, status: &UpdateStatus, hotkey_label: &str) {
+        self.update_status = status.clone();
+        self.set_state(self.current_state, hotkey_label);
+
+        if !self.installed {
+            return;
+        }
+        if let UpdateStatus::Available(target) = status
+            && self.notified_tag.as_deref() != Some(target.tag.as_str())
+        {
+            self.notified_tag = Some(target.tag.clone());
+            let mut nid = NOTIFYICONDATAW {
+                cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: 1,
+                uFlags: NIF_INFO,
+                dwInfoFlags: NIIF_INFO,
+                ..Default::default()
+            };
+            copy_wide_slice(&mut nid.szInfoTitle, "Диктор — Доступно обновление");
+            let body = format!(
+                "Вышла версия {}. Нажмите правой кнопкой по значку, чтобы обновить в один клик.",
+                target.tag
+            );
+            copy_wide_slice(&mut nid.szInfo, &body);
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+            }
         }
     }
 
@@ -166,6 +218,12 @@ impl TrayController {
             let recovery_w = wide_null("Распознать последнюю незавершённую запись");
             let pause_w = wide_null("Пауза перехвата");
             let exit_w = wide_null("Выход");
+
+            if let Some(update_label) = self.update_status.tray_menu_label() {
+                let upd_w = wide_null(&update_label);
+                let _ = AppendMenuW(menu, MF_STRING, CMD_TRIGGER_UPDATE, PCWSTR(upd_w.as_ptr()));
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            }
 
             let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_SETTINGS, PCWSTR(open_w.as_ptr()));
             let _ = AppendMenuW(menu, MF_STRING, CMD_IMPORT_AUDIO, PCWSTR(import_w.as_ptr()));
@@ -220,6 +278,7 @@ impl TrayController {
 
             let chosen = cmd.0 as usize;
             match chosen {
+                CMD_TRIGGER_UPDATE => Some(TrayAction::TriggerUpdate),
                 CMD_OPEN_SETTINGS => Some(TrayAction::OpenSettings),
                 CMD_IMPORT_AUDIO => Some(TrayAction::ImportAudio),
                 CMD_TOGGLE_PAUSE => Some(TrayAction::TogglePause),
@@ -254,6 +313,7 @@ impl Drop for TrayController {
         }
         unsafe {
             let _ = DestroyIcon(self.icon_idle);
+            let _ = DestroyIcon(self.icon_idle_update);
             let _ = DestroyIcon(self.icon_listening);
             let _ = DestroyIcon(self.icon_paused);
         }

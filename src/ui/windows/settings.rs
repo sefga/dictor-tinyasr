@@ -12,6 +12,7 @@ use windows::Win32::UI::Controls::{
     PBM_SETPOS, PBM_SETRANGE32, PROGRESS_CLASSW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
@@ -28,6 +29,7 @@ use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
 use crate::hotkey::win32_hook::Win32KeyboardHook;
 use crate::storage::config::{LanguageMode, UserConfig};
+use crate::update::UpdateStatus;
 
 const SETTINGS_CLASS: &str = "TinyASRDesktopSettingsWnd";
 
@@ -44,6 +46,11 @@ const IDC_CHK_AUTOSTART: isize = 110;
 const IDC_BTN_MINIMIZE: isize = 111;
 const IDC_BTN_EXIT: isize = 112;
 const IDC_BTN_IMPORT: isize = 113;
+const IDC_CHK_AUTO_UPDATES: isize = 114;
+const IDC_BTN_UPDATE: isize = 115;
+const IDC_BTN_RELEASE_NOTES: isize = 116;
+const IDC_UPDATE_PROGRESS: isize = 117;
+const IDC_UPDATE_STATUS: isize = 118;
 
 const BN_CLICKED: u32 = 0;
 const CBN_SELCHANGE: u32 = 1;
@@ -63,6 +70,9 @@ pub enum SettingsAction {
     ExitRequested,
     OpenImport,
     DroppedAudio(Result<std::path::PathBuf, String>),
+    CheckUpdates,
+    InstallUpdate,
+    OpenReleaseNotes,
 }
 
 pub struct SettingsWindow {
@@ -78,6 +88,7 @@ struct SettingsState {
     capture_held_mods: BTreeSet<ModifierKey>,
     capture_peak_mods: BTreeSet<ModifierKey>,
     capture_any_key_down: bool,
+    update_status: UpdateStatus,
     action_tx: Sender<SettingsAction>,
 
     hwnd_banner: HWND,
@@ -91,6 +102,11 @@ struct SettingsState {
     hwnd_chk_live: HWND,
     hwnd_chk_sound: HWND,
     hwnd_chk_autostart: HWND,
+    hwnd_chk_auto_updates: HWND,
+    hwnd_update_status: HWND,
+    hwnd_update_progress: HWND,
+    hwnd_update_btn: HWND,
+    hwnd_release_notes_btn: HWND,
     font: HFONT,
 }
 
@@ -215,6 +231,7 @@ impl SettingsWindow {
                 capture_held_mods: BTreeSet::new(),
                 capture_peak_mods: BTreeSet::new(),
                 capture_any_key_down: false,
+                update_status: UpdateStatus::Idle,
                 action_tx,
                 hwnd_banner: HWND::default(),
                 hwnd_hotkey_label: HWND::default(),
@@ -227,6 +244,11 @@ impl SettingsWindow {
                 hwnd_chk_live: HWND::default(),
                 hwnd_chk_sound: HWND::default(),
                 hwnd_chk_autostart: HWND::default(),
+                hwnd_chk_auto_updates: HWND::default(),
+                hwnd_update_status: HWND::default(),
+                hwnd_update_progress: HWND::default(),
+                hwnd_update_btn: HWND::default(),
+                hwnd_release_notes_btn: HWND::default(),
                 font: HFONT::default(),
             }));
 
@@ -296,6 +318,12 @@ impl SettingsWindow {
             let _ = SetWindowTextW(st.hwnd_mic_btn, PCWSTR(txt.as_ptr()));
             let _ = SendMessageW(st.hwnd_mic_meter, PBM_SETPOS, Some(WPARAM(0)), None);
         }
+    }
+
+    pub fn set_update_status(&self, status: &UpdateStatus) {
+        let mut st = self.state.borrow_mut();
+        st.update_status = status.clone();
+        sync_update_controls(&st);
     }
 
     fn stop_capture_and_test(&self) {
@@ -478,6 +506,43 @@ fn sync_controls_from_state(st: &SettingsState) {
         set_chk(st.hwnd_chk_live, st.config.show_live_text);
         set_chk(st.hwnd_chk_sound, st.config.sound_cues);
         set_chk(st.hwnd_chk_autostart, st.config.autostart);
+        set_chk(st.hwnd_chk_auto_updates, st.config.auto_check_updates);
+        sync_update_controls(st);
+    }
+}
+
+fn sync_update_controls(st: &SettingsState) {
+    if st.hwnd_update_status.0.is_null() {
+        return;
+    }
+    unsafe {
+        let status_w = wide_null(&st.update_status.settings_status_text());
+        let _ = SetWindowTextW(st.hwnd_update_status, PCWSTR(status_w.as_ptr()));
+
+        if let Some(pct) = st.update_status.download_percent() {
+            let _ = ShowWindow(st.hwnd_update_progress, SW_SHOW);
+            let _ = SendMessageW(
+                st.hwnd_update_progress,
+                PBM_SETPOS,
+                Some(WPARAM(pct as usize)),
+                None,
+            );
+        } else {
+            let _ = ShowWindow(st.hwnd_update_progress, SW_HIDE);
+            let _ = SendMessageW(st.hwnd_update_progress, PBM_SETPOS, Some(WPARAM(0)), None);
+        }
+
+        let (btn_text, btn_enabled) = match &st.update_status {
+            UpdateStatus::Available(target) => (format!("Обновить до {}", target.tag), true),
+            UpdateStatus::Checking { .. } => ("Проверка…".to_string(), false),
+            UpdateStatus::Downloading { .. } => ("Загрузка…".to_string(), false),
+            UpdateStatus::WaitingForIdle(_) => ("Ожидание простоя…".to_string(), false),
+            UpdateStatus::Applying { .. } => ("Перезапуск…".to_string(), false),
+            _ => ("Проверить обновления".to_string(), true),
+        };
+        let btn_w = wide_null(&btn_text);
+        let _ = SetWindowTextW(st.hwnd_update_btn, PCWSTR(btn_w.as_ptr()));
+        let _ = EnableWindow(st.hwnd_update_btn, btn_enabled);
     }
 }
 
@@ -618,26 +683,70 @@ unsafe extern "system" fn settings_wnd_proc(
                         [18, 338, 450, 24],
                         IDC_CHK_AUTOSTART,
                     );
+                    st.hwnd_chk_auto_updates = cf.make(
+                        "BUTTON",
+                        "Автоматически проверять обновления",
+                        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP.0,
+                        [18, 370, 450, 24],
+                        IDC_CHK_AUTO_UPDATES,
+                    );
+
+                    cf.label("Обновление:", [18, 404, 96, 22]);
+                    st.hwnd_update_status = cf.make(
+                        "STATIC",
+                        "",
+                        0x00001000,
+                        [118, 404, 352, 22],
+                        IDC_UPDATE_STATUS,
+                    );
+                    st.hwnd_update_progress = cf.make(
+                        &prog_cls,
+                        "",
+                        WS_BORDER.0,
+                        [18, 432, 452, 14],
+                        IDC_UPDATE_PROGRESS,
+                    );
+                    let _ = SendMessageW(
+                        st.hwnd_update_progress,
+                        PBM_SETRANGE32,
+                        Some(WPARAM(0)),
+                        Some(LPARAM(100)),
+                    );
+                    let _ = ShowWindow(st.hwnd_update_progress, SW_HIDE);
+                    st.hwnd_update_btn = cf.make(
+                        "BUTTON",
+                        "Проверить обновления",
+                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
+                        [18, 452, 232, 28],
+                        IDC_BTN_UPDATE,
+                    );
+                    st.hwnd_release_notes_btn = cf.make(
+                        "BUTTON",
+                        "Что нового",
+                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
+                        [260, 452, 210, 28],
+                        IDC_BTN_RELEASE_NOTES,
+                    );
 
                     cf.make(
                         "BUTTON",
                         "Распознать аудио…",
                         (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [18, 396, 152, 32],
+                        [18, 496, 152, 32],
                         IDC_BTN_IMPORT,
                     );
                     cf.make(
                         "BUTTON",
                         "Свернуть в трей",
                         (BS_DEFPUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [175, 396, 150, 32],
+                        [175, 496, 150, 32],
                         IDC_BTN_MINIMIZE,
                     );
                     cf.make(
                         "BUTTON",
                         "Выход из программы",
                         (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [335, 396, 135, 32],
+                        [335, 496, 135, 32],
                         IDC_BTN_EXIT,
                     );
 
@@ -651,7 +760,7 @@ unsafe extern "system" fn settings_wnd_proc(
                     0,
                     0,
                     cf.sc(500),
-                    cf.sc(482),
+                    cf.sc(582),
                     SWP_NOMOVE | SWP_NOZORDER,
                 );
                 LRESULT(0)
@@ -761,6 +870,23 @@ unsafe extern "system" fn settings_wnd_proc(
                         let _ = st
                             .action_tx
                             .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                    }
+                    (IDC_CHK_AUTO_UPDATES, BN_CLICKED) => {
+                        st.config.auto_check_updates = is_checked(st.hwnd_chk_auto_updates);
+                        let _ = st
+                            .action_tx
+                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                    }
+                    (IDC_BTN_UPDATE, BN_CLICKED) => {
+                        let act = if st.update_status.available_target().is_some() {
+                            SettingsAction::InstallUpdate
+                        } else {
+                            SettingsAction::CheckUpdates
+                        };
+                        let _ = st.action_tx.send(act);
+                    }
+                    (IDC_BTN_RELEASE_NOTES, BN_CLICKED) => {
+                        let _ = st.action_tx.send(SettingsAction::OpenReleaseNotes);
                     }
                     (IDC_BTN_MINIMIZE, BN_CLICKED) => {
                         let _ = st.action_tx.send(SettingsAction::MinimizedToTray);

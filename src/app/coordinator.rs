@@ -29,6 +29,12 @@ use crate::ui::{
     HOTKEY_CAPTURE_RX, ImportAction, ImportWindow, OverlayModel, OverlayPhase, OverlayWindow,
     SettingsAction, SettingsWindow, TrayAction, TrayController,
 };
+use crate::update::apply::{ApplyLaunchOutcome, prepare_and_launch_apply};
+use crate::update::transport::open_url_in_browser;
+use crate::update::{
+    REPO_URL, ReleaseTarget, StagedUpdate, UpdateCommand, UpdateHandle, UpdateStatus,
+    UpdateUiEvent, build_release_target, is_check_due,
+};
 
 const HANDS_FREE_LIMIT: Duration = Duration::from_secs(15 * 60);
 
@@ -79,6 +85,7 @@ enum InternalEvent {
     Asr(AsrUiEvent),
     Settings(SettingsAction),
     Import(ImportAction),
+    Update(UpdateUiEvent),
     #[cfg(target_os = "macos")]
     Tray(TrayAction),
     PasteFinished {
@@ -142,6 +149,7 @@ pub(crate) struct AppCoordinator {
     _hook: PlatformKeyboardHook,
 
     asr: AsrWorkerHandle,
+    updater: UpdateHandle,
     active_audio: Option<AudioCaptureHandle>,
     mic_test_audio: Option<AudioCaptureHandle>,
     paste_worker: Option<thread::JoinHandle<()>>,
@@ -161,6 +169,9 @@ pub(crate) struct AppCoordinator {
     session_status: Option<OverlayPhase>,
     overlay_model: OverlayModel,
     error_hide_ticks: u32,
+    update_status: UpdateStatus,
+    pending_apply: Option<StagedUpdate>,
+    last_auto_check_tick: Instant,
 }
 
 impl AppCoordinator {
@@ -231,6 +242,12 @@ impl AppCoordinator {
             }),
         );
 
+        let ev_tx_upd = event_tx.clone();
+        let updater = UpdateHandle::spawn(Box::new(move |ev| {
+            let _ = ev_tx_upd.send(InternalEvent::Update(ev));
+            wake.post();
+        }));
+
         let (set_tx, set_rx) = unbounded::<SettingsAction>();
         spawn_wake_bridge(
             "settings-bridge",
@@ -276,6 +293,7 @@ impl AppCoordinator {
             import_cancel: None,
             _hook: hook,
             asr,
+            updater,
             active_audio: None,
             mic_test_audio: None,
             paste_worker: None,
@@ -292,6 +310,9 @@ impl AppCoordinator {
             asr_failed: false,
             session_status: None,
             error_hide_ticks: 0,
+            update_status: UpdateStatus::Idle,
+            pending_apply: None,
+            last_auto_check_tick: Instant::now(),
         })
     }
 
@@ -308,6 +329,15 @@ impl AppCoordinator {
 
         if !self.config.first_run_completed || needs_ax {
             self.settings.show(&self.config);
+        }
+
+        self.sync_update_ui();
+        if is_check_due(
+            self.config.auto_check_updates,
+            self.config.last_update_check_unix_ms,
+            paths::unix_time_ms(),
+        ) {
+            self.start_update_check(false);
         }
     }
 
@@ -354,6 +384,19 @@ impl AppCoordinator {
                 self.overlay.hide();
             }
         }
+        if self.last_auto_check_tick.elapsed() >= Duration::from_secs(600) {
+            self.last_auto_check_tick = Instant::now();
+            if !self.update_status.is_busy()
+                && self.pending_apply.is_none()
+                && is_check_due(
+                    self.config.auto_check_updates,
+                    self.config.last_update_check_unix_ms,
+                    paths::unix_time_ms(),
+                )
+            {
+                self.start_update_check(false);
+            }
+        }
     }
 
     fn drain_events(&mut self) {
@@ -363,6 +406,7 @@ impl AppCoordinator {
                 InternalEvent::Asr(asrev) => self.on_asr_event(asrev),
                 InternalEvent::Settings(sact) => self.on_settings_action(sact),
                 InternalEvent::Import(action) => self.on_import_action(action),
+                InternalEvent::Update(uev) => self.on_update_event(uev),
                 #[cfg(target_os = "macos")]
                 InternalEvent::Tray(act) => self.on_tray_action(act),
                 InternalEvent::PasteFinished {
@@ -381,6 +425,15 @@ impl AppCoordinator {
             TrayAction::CopyHistory(_) => {}
             TrayAction::OpenRecordings => self.open_recordings(),
             TrayAction::RecoverRecording => self.recover_recording(),
+            TrayAction::TriggerUpdate => {
+                if let Some(target) = self.update_status.available_target().cloned()
+                    && !matches!(self.update_status, UpdateStatus::WaitingForIdle(_))
+                {
+                    self.start_update_download(target);
+                } else {
+                    self.settings.show(&self.config);
+                }
+            }
             TrayAction::Exit => self.request_exit(),
         }
     }
@@ -691,6 +744,7 @@ impl AppCoordinator {
             AsrUiEvent::FileFinished(result) => {
                 self.import_cancel = None;
                 self.import.finish(result);
+                self.try_apply_pending_update();
             }
             AsrUiEvent::Partial { session_id, text } => {
                 if session_id == self.active_session_id
@@ -815,6 +869,7 @@ impl AppCoordinator {
         if let Some(status) = self.session_status.take() {
             self.show_status(status);
         }
+        self.try_apply_pending_update();
     }
 
     fn join_paste_worker(&mut self) {
@@ -850,7 +905,12 @@ impl AppCoordinator {
                 if hotkey_changed && self.state == DictationState::Capturing {
                     self.cancel_dictation();
                 }
+                let prev_last_check = self.config.last_update_check_unix_ms;
+                let auto_updates_enabled_now =
+                    !self.config.auto_check_updates && new_cfg.auto_check_updates;
                 self.config = new_cfg.sanitized();
+                self.config.last_update_check_unix_ms =
+                    self.config.last_update_check_unix_ms.max(prev_last_check);
                 let _ = self.config.save_default_location();
 
                 PlatformKeyboardHook::update_config(
@@ -869,6 +929,31 @@ impl AppCoordinator {
                 }
                 if device_changed && self.mic_test_audio.is_some() {
                     self.start_mic_test();
+                }
+                if auto_updates_enabled_now
+                    && is_check_due(
+                        self.config.auto_check_updates,
+                        self.config.last_update_check_unix_ms,
+                        paths::unix_time_ms(),
+                    )
+                {
+                    self.start_update_check(false);
+                }
+            }
+            SettingsAction::CheckUpdates => self.start_update_check(true),
+            SettingsAction::InstallUpdate => {
+                if let Some(target) = self.update_status.available_target().cloned() {
+                    self.start_update_download(target);
+                }
+            }
+            SettingsAction::OpenReleaseNotes => {
+                let url = self
+                    .update_status
+                    .available_target()
+                    .map(|t| t.release_page_url.clone())
+                    .unwrap_or_else(|| format!("{REPO_URL}/releases/latest"));
+                if let Err(err) = open_url_in_browser(&url) {
+                    self.show_status(OverlayPhase::Error(err));
                 }
             }
             SettingsAction::ToggleMicTest(enable) => {
@@ -969,6 +1054,150 @@ impl AppCoordinator {
         drop(self.mic_test_audio.take());
         self.settings.set_mic_test_stopped();
     }
+
+    fn sync_update_ui(&mut self) {
+        let hotkey_label = self.config.hotkey.display_label();
+        self.tray
+            .set_update_status(&self.update_status, &hotkey_label);
+        self.settings.set_update_status(&self.update_status);
+    }
+
+    fn start_update_check(&mut self, manual: bool) {
+        if self.update_status.is_busy() || self.pending_apply.is_some() {
+            return;
+        }
+        self.update_status = UpdateStatus::Checking { manual };
+        self.sync_update_ui();
+        self.updater.send(UpdateCommand::CheckLatest { manual });
+    }
+
+    fn start_update_download(&mut self, target: ReleaseTarget) {
+        if matches!(
+            self.update_status,
+            UpdateStatus::Downloading { .. }
+                | UpdateStatus::WaitingForIdle(_)
+                | UpdateStatus::Applying { .. }
+        ) || self.pending_apply.is_some()
+        {
+            return;
+        }
+        self.update_status = UpdateStatus::Downloading {
+            version: target.version.to_string(),
+            received_bytes: 0,
+            total_bytes: None,
+        };
+        self.sync_update_ui();
+        self.updater.send(UpdateCommand::DownloadAndVerify(target));
+    }
+
+    fn on_update_event(&mut self, event: UpdateUiEvent) {
+        match event {
+            UpdateUiEvent::CheckFinished {
+                manual,
+                checked_at_unix_ms,
+                result,
+            } => {
+                match result {
+                    Ok(Some(target)) => {
+                        self.config.last_update_check_unix_ms = checked_at_unix_ms;
+                        let _ = self.config.save_default_location();
+                        self.update_status = UpdateStatus::Available(target);
+                    }
+                    Ok(None) => {
+                        self.config.last_update_check_unix_ms = checked_at_unix_ms;
+                        let _ = self.config.save_default_location();
+                        self.update_status = if manual {
+                            UpdateStatus::UpToDate {
+                                current_version: crate::update::current_version().to_string(),
+                            }
+                        } else {
+                            UpdateStatus::Idle
+                        };
+                    }
+                    Err(message) => {
+                        self.update_status = if manual {
+                            UpdateStatus::Error {
+                                message,
+                                manual: true,
+                            }
+                        } else {
+                            UpdateStatus::Idle
+                        };
+                    }
+                }
+                self.sync_update_ui();
+            }
+            UpdateUiEvent::DownloadProgress {
+                version,
+                received_bytes,
+                total_bytes,
+            } => {
+                self.update_status = UpdateStatus::Downloading {
+                    version,
+                    received_bytes,
+                    total_bytes,
+                };
+                self.sync_update_ui();
+            }
+            UpdateUiEvent::DownloadReady(Ok(staged)) => {
+                self.pending_apply = Some(staged);
+                self.try_apply_pending_update();
+            }
+            UpdateUiEvent::DownloadReady(Err(message)) => {
+                self.update_status = UpdateStatus::Error {
+                    message,
+                    manual: true,
+                };
+                self.sync_update_ui();
+            }
+        }
+    }
+
+    fn try_apply_pending_update(&mut self) {
+        let Some(staged) = self.pending_apply.as_ref() else {
+            return;
+        };
+        if self.state != DictationState::Idle || self.import_cancel.is_some() {
+            let target = build_release_target(staged.tag.clone(), staged.version);
+            self.update_status = UpdateStatus::WaitingForIdle(target);
+            self.sync_update_ui();
+            return;
+        }
+        let Some(staged) = self.pending_apply.take() else {
+            return;
+        };
+        self.update_status = UpdateStatus::Applying {
+            version: staged.version.to_string(),
+        };
+        self.sync_update_ui();
+        self.stop_mic_test();
+
+        match prepare_and_launch_apply(&staged, self.config.autostart) {
+            Ok(ApplyLaunchOutcome::TrampolineStarted) => {
+                self.request_exit();
+            }
+            Ok(ApplyLaunchOutcome::SavedToDownloads(path)) => {
+                self.update_status = UpdateStatus::SavedToDownloads {
+                    version: staged.version.to_string(),
+                    path,
+                };
+                self.sync_update_ui();
+            }
+            Ok(ApplyLaunchOutcome::CancelledByUser) => {
+                self.update_status =
+                    UpdateStatus::Available(build_release_target(staged.tag, staged.version));
+                self.sync_update_ui();
+            }
+            Err(message) => {
+                let _ = fs::remove_dir_all(&staged.staging_dir);
+                self.update_status = UpdateStatus::Error {
+                    message,
+                    manual: true,
+                };
+                self.sync_update_ui();
+            }
+        }
+    }
 }
 
 impl Drop for AppCoordinator {
@@ -988,6 +1217,8 @@ impl Drop for AppCoordinator {
 
 #[cfg(target_os = "windows")]
 mod win32_runner {
+    use std::time::Instant;
+
     use crossbeam_channel::unbounded;
     use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -1010,6 +1241,7 @@ mod win32_runner {
         WM_APP_COORDINATOR_WAKE, WM_APP_SHOW_SETTINGS, WM_APP_SHOW_SETTINGS_POSTED,
         WM_APP_TRAY_CALLBACK, WM_APP_TRAY_POSTED,
     };
+    use crate::update::{UpdateHandle, UpdateStatus};
 
     const TIMER_UI_TICK_ID: usize = 1;
 
@@ -1096,6 +1328,12 @@ mod win32_runner {
             }),
         );
 
+        let ev_tx_upd = event_tx.clone();
+        let updater = UpdateHandle::spawn(Box::new(move |ev| {
+            let _ = ev_tx_upd.send(InternalEvent::Update(ev));
+            wake.post();
+        }));
+
         let (set_tx, set_rx) = unbounded::<SettingsAction>();
         spawn_wake_bridge(
             "settings-bridge",
@@ -1137,6 +1375,7 @@ mod win32_runner {
             import_cancel: None,
             _hook: hook,
             asr,
+            updater,
             active_audio: None,
             mic_test_audio: None,
             paste_worker: None,
@@ -1153,6 +1392,9 @@ mod win32_runner {
             asr_failed: false,
             session_status: None,
             error_hide_ticks: 0,
+            update_status: UpdateStatus::Idle,
+            pending_apply: None,
+            last_auto_check_tick: Instant::now(),
         })
     }
 

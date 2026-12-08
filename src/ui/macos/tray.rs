@@ -13,7 +13,8 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 
 use crate::clipboard::paste::copy_text_to_clipboard;
 use crate::storage::history::HistoryItem;
-use crate::ui::icon::{IconState, create_macos_status_image};
+use crate::ui::icon::{IconState, create_macos_status_image, create_macos_status_image_with_badge};
+use crate::update::UpdateStatus;
 
 const CMD_OPEN_SETTINGS: isize = 1001;
 const CMD_TOGGLE_PAUSE: isize = 1002;
@@ -21,6 +22,7 @@ const CMD_EXIT: isize = 1003;
 const CMD_OPEN_RECORDINGS: isize = 1004;
 const CMD_RECOVER_RECORDING: isize = 1005;
 const CMD_IMPORT_AUDIO: isize = 1006;
+const CMD_TRIGGER_UPDATE: isize = 1007;
 const CMD_HISTORY_BASE: isize = 2000;
 
 pub enum TrayAction {
@@ -30,12 +32,14 @@ pub enum TrayAction {
     OpenRecordings,
     RecoverRecording,
     ImportAudio,
+    TriggerUpdate,
     Exit,
 }
 
 struct TrayShared {
     paused: bool,
     history: Vec<HistoryItem>,
+    update_status: UpdateStatus,
     action_tx: Sender<TrayAction>,
     wake: crate::ui::macos::WakeHandle,
 }
@@ -66,6 +70,7 @@ define_class!(
             let tag = sender.tag();
             let shared = self.ivars().shared.borrow();
             let action = match tag {
+                CMD_TRIGGER_UPDATE => Some(TrayAction::TriggerUpdate),
                 CMD_OPEN_SETTINGS => Some(TrayAction::OpenSettings),
                 CMD_IMPORT_AUDIO => Some(TrayAction::ImportAudio),
                 CMD_OPEN_RECORDINGS => Some(TrayAction::OpenRecordings),
@@ -145,6 +150,19 @@ fn rebuild_menu(
     mtm: MainThreadMarker,
 ) {
     menu.removeAllItems();
+
+    if let Some(update_label) = shared.update_status.tray_menu_label() {
+        add_item(
+            menu,
+            &update_label,
+            CMD_TRIGGER_UPDATE,
+            target,
+            true,
+            false,
+            mtm,
+        );
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
 
     add_item(
         menu,
@@ -242,7 +260,9 @@ pub struct TrayController {
     _menu: Retained<NSMenu>,
     _target: Retained<DictorMenuTarget>,
     shared: Rc<RefCell<TrayShared>>,
+    current_state: IconState,
     icon_idle: Retained<NSImage>,
+    icon_idle_update: Retained<NSImage>,
     icon_listening: Retained<NSImage>,
     icon_paused: Retained<NSImage>,
     mtm: MainThreadMarker,
@@ -255,6 +275,7 @@ impl TrayController {
         mtm: MainThreadMarker,
     ) -> Result<Self, String> {
         let icon_idle = create_macos_status_image(IconState::Idle)?;
+        let icon_idle_update = create_macos_status_image_with_badge(IconState::Idle, true)?;
         let icon_listening = create_macos_status_image(IconState::Listening)?;
         let icon_paused = create_macos_status_image(IconState::Paused)?;
 
@@ -269,6 +290,7 @@ impl TrayController {
         let shared = Rc::new(RefCell::new(TrayShared {
             paused: false,
             history: Vec::new(),
+            update_status: UpdateStatus::Idle,
             action_tx,
             wake,
         }));
@@ -284,7 +306,9 @@ impl TrayController {
             _menu: menu,
             _target: target,
             shared,
+            current_state: IconState::Idle,
             icon_idle,
+            icon_idle_update,
             icon_listening,
             icon_paused,
             mtm,
@@ -292,10 +316,25 @@ impl TrayController {
     }
 
     pub fn set_state(&mut self, state: IconState, hotkey_label: &str) {
+        self.current_state = state;
         let paused = state == IconState::Paused;
-        self.shared.borrow_mut().paused = paused;
+        let has_badge = {
+            let mut sh = self.shared.borrow_mut();
+            sh.paused = paused;
+            sh.update_status.has_tray_badge()
+        };
         let (image, tip) = match state {
-            IconState::Idle => (&self.icon_idle, format!("Диктор — Нажмите {hotkey_label}")),
+            IconState::Idle => {
+                if has_badge {
+                    let tip = match self.shared.borrow().update_status.available_target() {
+                        Some(target) => format!("Диктор — Доступно обновление {}", target.tag),
+                        None => "Диктор — Обновление...".to_string(),
+                    };
+                    (&self.icon_idle_update, tip)
+                } else {
+                    (&self.icon_idle, format!("Диктор — Нажмите {hotkey_label}"))
+                }
+            }
             IconState::Listening => (&self.icon_listening, "Диктор — Идёт запись...".to_string()),
             IconState::Paused => (&self.icon_paused, "Диктор — Перехват на паузе".to_string()),
         };
@@ -304,6 +343,11 @@ impl TrayController {
             let tip_ns = NSString::from_str(&tip);
             button.setToolTip(Some(&tip_ns));
         }
+    }
+
+    pub fn set_update_status(&mut self, status: &UpdateStatus, hotkey_label: &str) {
+        self.shared.borrow_mut().update_status = status.clone();
+        self.set_state(self.current_state, hotkey_label);
     }
 
     pub fn set_history(&mut self, items: &[HistoryItem]) {

@@ -104,8 +104,7 @@ jobs:
             - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
               *Примечание для macOS:* бандл подписан локальной ad-hoc подписью без Apple Developer нотаризации — при первом запуске откройте через ПКМ → «Открыть» или выполните `xattr -cr /Applications/Dictor.app`, затем выдайте права «Микрофон» и «Универсальный доступ» (Accessibility).
 
-            ### Что нового
-            - Нативный порт под **macOS Apple Silicon** (`AppKit`, `CGEventTap`, `CoreAudio`, гибридная иконка Dock/Menu Bar, `NSPasteboard` с `TransientType`).
-            - **Параллельная работа диктовки и импорта аудиофайлов** на Windows и macOS (`tinyasr-dictation` + фоновый `tinyasr-import` поверх общего `Arc<Models>`): распознавание аудиофайлов и живая диктовка больше не блокируют друг друга.
+            ### Проверка и изменения
+            - Подробная история изменений: см. [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) и список коммитов ниже.
             - Проверка контрольных сумм: см. `SHA256SUMS.txt`; лицензии и исходники — `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`.
           files: release-assets/*

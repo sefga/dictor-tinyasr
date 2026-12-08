@@ -1,34 +1,67 @@
 {
   "active": false,
-  "taskScope": "Безопасное обновление Dictor.app, стабильная подпись сертификатом и исправление петли/зависания Accessibility и CGEventTap",
-  "phase": "COMPLETE",
-  "featureDir": "specs/005-safe-update-and-accessibility",
+  "taskScope": "Кроссплатформенный механизм обновления в один клик (Windows dictor.exe и macOS Dictor.app) без установки",
+  "phase": "VERIFIED_WINDOWS_MACOS_PENDING_HOST",
+  "featureDir": "specs/006-one-click-updater",
   "allowedFiles": [
-    "src/hotkey/macos_tap.rs",
-    "src/ui/macos/settings.rs",
+    "Cargo.toml",
+    "src/lib.rs",
+    "src/main.rs",
+    "src/update/mod.rs",
+    "src/update/transport.rs",
+    "src/update/apply.rs",
+    "src/storage/config.rs",
     "src/app/coordinator.rs",
-    "scripts/build-macos-app.sh",
-    "specs/005-safe-update-and-accessibility/**",
+    "src/ui/icon.rs",
+    "src/ui/windows/tray.rs",
+    "src/ui/windows/settings.rs",
+    "src/ui/macos/tray.rs",
+    "src/ui/macos/settings.rs",
+    "tests/update_smoke.rs",
+    "specs/006-one-click-updater/**",
+    ".specify/memory/constitution.md",
+    ".specify/feature.json",
     ".specify/state.json"
   ],
   "verificationRequired": [
-    "cargo check --target x86_64-pc-windows-msvc --all-targets --locked --offline",
+    "cargo check --all-targets --locked --offline",
     "cargo clippy --no-deps --all-targets --locked --offline -- -D warnings",
     "cargo test --release --locked --offline",
-    "bash scripts/build-macos-app.sh --install",
-    "codesign -dvvv /Applications/Dictor.app (signed by Dictor Local Signing)",
-    "codesign --verify --deep --strict /Applications/Dictor.app",
-    "otool -L /Applications/Dictor.app/Contents/MacOS/dictor"
+    "cargo build --release --locked --offline",
+    "cargo check --target x86_64-apple-darwin --locked --offline"
   ],
   "verificationEvidence": {
-    "windowsCheck": "passed (exit 0)",
-    "clippyStrict": "passed (exit 0, -D warnings)",
-    "cargoTestDebug": "passed (33 unit + 3 asr_smoke, 2 ignored)",
-    "cargoTestRelease": "passed (33 unit + 3 asr_smoke, 2 ignored)",
-    "codesignVerify": "passed (Authority=Dictor Local Signing, designated requirement bound to certificate leaf without CDHash)",
-    "otoolL": "only /System/Library/Frameworks and /usr/lib",
-    "runtimeLaunch": "passed (Dictor.app bundle launches and runs without tccd Accessibility loop)"
+    "cargoCheckAllTargets": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "0 errors, 0 warnings in tinyasr-desktop"
+    },
+    "cargoClippyStrict": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "cargo clippy --no-deps --all-targets --locked --offline -- -D warnings passed cleanly"
+    },
+    "cargoTestRelease": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "43 unit tests passed + 3 asr_smoke passed (2 fixture-dependent ignored) + 4 update_smoke passed (1 network-dependent ignored; separately verified live_github_winhttp_check_and_checksums_smoke PASS in 4.05s)"
+    },
+    "cargoBuildRelease": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "target/release/dictor.exe built (39042048 bytes vs dist/dictor.exe 38860800 bytes, +177.0 KiB <= 256 KiB; Cargo.lock unchanged)"
+    },
+    "dumpbinDependents": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "Only Windows system DLLs including winhttp.dll and bcrypt.dll; +crt-static preserved"
+    },
+    "cargoCheckMacosTarget": {
+      "status": "NOT VERIFIED",
+      "exitCode": 1,
+      "summary": "Blocked on Windows offline Cargo cache: failed to download objc2-cloud-kit v0.3.2 with --offline; requires macOS host or CI build-macos"
+    }
   },
-  "tasksCompleted": 5,
-  "tasksTotal": 5
+  "tasksCompleted": 23,
+  "tasksTotal": 24
 }

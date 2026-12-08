@@ -3,6 +3,8 @@
 use tinyasr_desktop::app::coordinator::run_application;
 use tinyasr_desktop::app::single_instance::{InstanceCheck, acquire_or_notify_existing};
 use tinyasr_desktop::asr::engine::AsrEngine;
+use tinyasr_desktop::update::apply::{run_apply_update_mode, run_cleanup_update_mode};
+use tinyasr_desktop::update::{UpdateCliMode, parse_cli_mode};
 
 #[cfg(target_os = "windows")]
 fn show_error_box(msg: &str) {
@@ -54,6 +56,21 @@ fn main() {
         };
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    match parse_cli_mode(&args) {
+        Ok(UpdateCliMode::ApplyUpdate(apply_args)) => {
+            std::process::exit(run_apply_update_mode(&apply_args));
+        }
+        Ok(UpdateCliMode::CleanupUpdate(cleanup_args)) => {
+            run_cleanup_update_mode(&cleanup_args);
+        }
+        Ok(UpdateCliMode::Normal) => {}
+        Err(error) => {
+            show_error_box(&error);
+            return;
+        }
     }
 
     let instance_guard = match acquire_or_notify_existing() {

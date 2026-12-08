@@ -7,6 +7,11 @@ pub enum IconState {
 
 /// Генерирует 32x32 прямой (non-premultiplied) RGBA буфер иконки состояния.
 pub fn render_status_rgba(state: IconState) -> Vec<u8> {
+    render_status_rgba_with_badge(state, false)
+}
+
+/// Генерирует 32x32 прямой (non-premultiplied) RGBA буфер иконки состояния с опциональной точкой обновления.
+pub fn render_status_rgba_with_badge(state: IconState, update_available: bool) -> Vec<u8> {
     const SIZE: usize = 32;
     let mut rgba = vec![0_u8; SIZE * SIZE * 4];
 
@@ -55,6 +60,34 @@ pub fn render_status_rgba(state: IconState) -> Vec<u8> {
         }
     }
 
+    if update_available {
+        let bx = 25.0_f32;
+        let by = 6.5_f32;
+        let outer = 4.6_f32;
+        let inner = 3.2_f32;
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let dx = x as f32 - bx;
+                let dy = y as f32 - by;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist <= outer {
+                    let idx = (y * SIZE + x) * 4;
+                    if dist <= inner {
+                        rgba[idx] = 255;
+                        rgba[idx + 1] = 168;
+                        rgba[idx + 2] = 38;
+                        rgba[idx + 3] = 255;
+                    } else {
+                        rgba[idx] = 24;
+                        rgba[idx + 1] = 28;
+                        rgba[idx + 2] = 36;
+                        rgba[idx + 3] = ((outer + 0.5 - dist).clamp(0.0, 1.0) * 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+
     rgba
 }
 
@@ -68,7 +101,7 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO, LoadIconW};
     use windows::core::PCWSTR;
 
-    use super::{IconState, render_status_rgba};
+    use super::{IconState, render_status_rgba_with_badge};
 
     pub fn app_icon(instance: HINSTANCE) -> HICON {
         unsafe { LoadIconW(Some(instance), PCWSTR(101_usize as *const u16)) }.unwrap_or_default()
@@ -76,8 +109,16 @@ mod imp {
 
     /// Программно генерирует 32x32 ARGB HICON без внешних `.ico` файлов.
     pub fn create_status_icon(state: IconState) -> Result<HICON, String> {
+        create_status_icon_with_badge(state, false)
+    }
+
+    /// Программно генерирует 32x32 ARGB HICON с опциональной точкой обновления.
+    pub fn create_status_icon_with_badge(
+        state: IconState,
+        update_available: bool,
+    ) -> Result<HICON, String> {
         const SIZE: usize = 32;
-        let rgba = render_status_rgba(state);
+        let rgba = render_status_rgba_with_badge(state, update_available);
         let mut pixels = vec![0_u32; SIZE * SIZE];
         for (i, chunk) in rgba.as_chunks::<4>().0.iter().enumerate() {
             let (r, g, b, a) = (chunk[0] as u32, chunk[1] as u32, chunk[2] as u32, chunk[3] as u32);
@@ -138,12 +179,20 @@ mod imp {
     use objc2_app_kit::{NSBitmapFormat, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage};
     use objc2_foundation::NSSize;
 
-    use super::{IconState, render_status_rgba};
+    use super::{IconState, render_status_rgba_with_badge};
 
     /// Создаёт Retina-иконку `NSImage` (18x18 pt из 32x32 RGBA) для строки меню macOS.
     pub fn create_macos_status_image(state: IconState) -> Result<Retained<NSImage>, String> {
+        create_macos_status_image_with_badge(state, false)
+    }
+
+    /// Создаёт Retina-иконку `NSImage` (18x18 pt) с опциональной точкой обновления.
+    pub fn create_macos_status_image_with_badge(
+        state: IconState,
+        update_available: bool,
+    ) -> Result<Retained<NSImage>, String> {
         const SIZE: usize = 32;
-        let rgba = render_status_rgba(state);
+        let rgba = render_status_rgba_with_badge(state, update_available);
         let mut premul = vec![0_u8; SIZE * SIZE * 4];
         for (dst, src) in premul
             .as_chunks_mut::<4>()
@@ -192,6 +241,6 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{app_icon, create_status_icon};
+pub use imp::{app_icon, create_status_icon, create_status_icon_with_badge};
 #[cfg(target_os = "macos")]
-pub use imp::create_macos_status_image;
+pub use imp::{create_macos_status_image, create_macos_status_image_with_badge};

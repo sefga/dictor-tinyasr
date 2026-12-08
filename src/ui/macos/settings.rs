@@ -19,6 +19,7 @@ use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
 use crate::hotkey::macos_tap::{MacosEventTap, open_accessibility_settings};
 use crate::storage::config::{LanguageMode, UserConfig};
+use crate::update::UpdateStatus;
 use crate::ui::macos::widgets::{
     DictorDropView, add_button, add_checkbox, add_label, add_popup, add_progress_bar, is_checked,
     rect, set_checkbox,
@@ -35,6 +36,9 @@ pub enum SettingsAction {
     ExitRequested,
     OpenImport,
     DroppedAudio(Result<PathBuf, String>),
+    CheckUpdates,
+    InstallUpdate,
+    OpenReleaseNotes,
 }
 
 struct SettingsState {
@@ -47,6 +51,7 @@ struct SettingsState {
     capture_any_key_down: bool,
     last_ax_trusted: Option<bool>,
     last_ax_open_at: Option<Instant>,
+    update_status: UpdateStatus,
     action_tx: Sender<SettingsAction>,
     wake: crate::ui::macos::WakeHandle,
 
@@ -63,6 +68,11 @@ struct SettingsState {
     chk_live: Retained<NSButton>,
     chk_sound: Retained<NSButton>,
     chk_autostart: Retained<NSButton>,
+    chk_auto_updates: Retained<NSButton>,
+    lbl_update_status: Retained<NSTextField>,
+    progress_update: Retained<NSProgressIndicator>,
+    btn_update: Retained<NSButton>,
+    btn_release_notes: Retained<NSButton>,
 }
 
 struct SettingsTargetIvars {
@@ -250,6 +260,39 @@ define_class!(
             emit_config_update(&st);
         }
 
+        #[unsafe(method(onToggleAutoUpdates:))]
+        fn on_toggle_auto_updates(&self, _sender: &AnyObject) {
+            let Some(st_rc) = self.ivars().state.borrow().as_ref().cloned() else {
+                return;
+            };
+            let mut st = st_rc.borrow_mut();
+            st.config.auto_check_updates = is_checked(&st.chk_auto_updates);
+            emit_config_update(&st);
+        }
+
+        #[unsafe(method(onUpdateAction:))]
+        fn on_update_action(&self, _sender: &AnyObject) {
+            if let Some(st_rc) = self.ivars().state.borrow().as_ref() {
+                let st = st_rc.borrow();
+                let act = if st.update_status.available_target().is_some() {
+                    SettingsAction::InstallUpdate
+                } else {
+                    SettingsAction::CheckUpdates
+                };
+                let _ = st.action_tx.send(act);
+                st.wake.post();
+            }
+        }
+
+        #[unsafe(method(onReleaseNotes:))]
+        fn on_release_notes(&self, _sender: &AnyObject) {
+            if let Some(st_rc) = self.ivars().state.borrow().as_ref() {
+                let st = st_rc.borrow();
+                let _ = st.action_tx.send(SettingsAction::OpenReleaseNotes);
+                st.wake.post();
+            }
+        }
+
         #[unsafe(method(onOpenImport:))]
         fn on_open_import(&self, _sender: &AnyObject) {
             if let Some(st_rc) = self.ivars().state.borrow().as_ref() {
@@ -307,7 +350,7 @@ impl SettingsWindow {
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                rect(0.0, 0.0, 520.0, 535.0),
+                rect(0.0, 0.0, 520.0, 578.0),
                 style,
                 NSBackingStoreType::Buffered,
                 false,
@@ -323,7 +366,7 @@ impl SettingsWindow {
         let drop_tx = action_tx.clone();
         let drop_wake = wake;
         let content = DictorDropView::new(
-            rect(0.0, 0.0, 520.0, 535.0),
+            rect(0.0, 0.0, 520.0, 578.0),
             Some(Box::new(move |res| {
                 let _ = drop_tx.send(SettingsAction::DroppedAudio(res));
                 drop_wake.post();
@@ -452,12 +495,46 @@ impl SettingsWindow {
                 mtm,
             )
         };
+        let chk_auto_updates = unsafe {
+            add_checkbox(
+                &content,
+                "Автоматически проверять обновления",
+                rect(18.0, 408.0, 480.0, 22.0),
+                &target,
+                sel!(onToggleAutoUpdates:),
+                mtm,
+            )
+        };
+        let lbl_update_status =
+            add_label(&content, "", rect(18.0, 438.0, 484.0, 20.0), false, mtm);
+        let progress_update = add_progress_bar(&content, rect(18.0, 462.0, 484.0, 14.0), mtm);
+        progress_update.setHidden(true);
+        let btn_update = unsafe {
+            add_button(
+                &content,
+                "Проверить обновления",
+                rect(18.0, 482.0, 250.0, 28.0),
+                &target,
+                sel!(onUpdateAction:),
+                mtm,
+            )
+        };
+        let btn_release_notes = unsafe {
+            add_button(
+                &content,
+                "Что нового",
+                rect(278.0, 482.0, 224.0, 28.0),
+                &target,
+                sel!(onReleaseNotes:),
+                mtm,
+            )
+        };
 
         unsafe {
             add_button(
                 &content,
                 "Распознать аудио…",
-                rect(18.0, 476.0, 160.0, 32.0),
+                rect(18.0, 526.0, 160.0, 32.0),
                 &target,
                 sel!(onOpenImport:),
                 mtm,
@@ -465,7 +542,7 @@ impl SettingsWindow {
             let min_btn = add_button(
                 &content,
                 "Скрыть в строку меню",
-                rect(186.0, 476.0, 168.0, 32.0),
+                rect(186.0, 526.0, 168.0, 32.0),
                 &target,
                 sel!(onMinimize:),
                 mtm,
@@ -474,7 +551,7 @@ impl SettingsWindow {
             add_button(
                 &content,
                 "Выход из программы",
-                rect(362.0, 476.0, 140.0, 32.0),
+                rect(362.0, 526.0, 140.0, 32.0),
                 &target,
                 sel!(onExit:),
                 mtm,
@@ -491,6 +568,7 @@ impl SettingsWindow {
             capture_any_key_down: false,
             last_ax_trusted: None,
             last_ax_open_at: None,
+            update_status: UpdateStatus::Idle,
             action_tx,
             wake,
             lbl_banner,
@@ -506,6 +584,11 @@ impl SettingsWindow {
             chk_live,
             chk_sound,
             chk_autostart,
+            chk_auto_updates,
+            lbl_update_status,
+            progress_update,
+            btn_update,
+            btn_release_notes,
         }));
         *target.ivars().state.borrow_mut() = Some(state.clone());
         {
@@ -562,6 +645,12 @@ impl SettingsWindow {
         st.mic_testing = false;
         st.btn_mic_test.setTitle(&NSString::from_str("Проверить"));
         st.meter_mic.setDoubleValue(0.0);
+    }
+
+    pub fn set_update_status(&self, status: &UpdateStatus) {
+        let mut st = self.state.borrow_mut();
+        st.update_status = status.clone();
+        sync_update_controls(&st);
     }
 
     fn stop_capture_and_test(&self) {
@@ -732,4 +821,29 @@ fn sync_controls_from_state(st: &mut SettingsState) {
     set_checkbox(&st.chk_live, st.config.show_live_text);
     set_checkbox(&st.chk_sound, st.config.sound_cues);
     set_checkbox(&st.chk_autostart, st.config.autostart);
+    set_checkbox(&st.chk_auto_updates, st.config.auto_check_updates);
+    sync_update_controls(st);
+}
+
+fn sync_update_controls(st: &SettingsState) {
+    st.lbl_update_status
+        .setStringValue(&NSString::from_str(&st.update_status.settings_status_text()));
+    if let Some(pct) = st.update_status.download_percent() {
+        st.progress_update.setHidden(false);
+        st.progress_update.setDoubleValue(pct as f64);
+    } else {
+        st.progress_update.setHidden(true);
+        st.progress_update.setDoubleValue(0.0);
+    }
+    let (btn_text, btn_enabled) = match &st.update_status {
+        UpdateStatus::Available(target) => (format!("Обновить до {}", target.tag), true),
+        UpdateStatus::Checking { .. } => ("Проверка…".to_string(), false),
+        UpdateStatus::Downloading { .. } => ("Загрузка…".to_string(), false),
+        UpdateStatus::WaitingForIdle(_) => ("Ожидание простоя…".to_string(), false),
+        UpdateStatus::Applying { .. } => ("Перезапуск…".to_string(), false),
+        _ => ("Проверить обновления".to_string(), true),
+    };
+    st.btn_update.setTitle(&NSString::from_str(&btn_text));
+    st.btn_update.setEnabled(btn_enabled);
+    let _ = &st.btn_release_notes;
 }
