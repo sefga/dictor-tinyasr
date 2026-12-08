@@ -1,3 +1,4 @@
+pub mod canvas;
 pub mod import;
 pub mod overlay;
 pub mod settings;

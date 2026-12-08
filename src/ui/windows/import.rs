@@ -1,38 +1,50 @@
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crossbeam_channel::Sender;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, DeleteObject, HBRUSH, HFONT};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
+use windows::Win32::Graphics::Direct2D::ID2D1HwndRenderTarget;
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush,
+    DEFAULT_CHARSET, DEFAULT_PITCH, DeleteObject, EndPaint, FF_DONTCARE, FW_NORMAL, HBRUSH, HDC,
+    HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetTextColor,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Controls::Dialogs::{
     CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
     OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
-use windows::Win32::UI::Controls::{PBM_SETPOS, PROGRESS_CLASSW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB};
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CW_USEDEFAULT,
-    CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
-    GWLP_USERDATA, GetWindowLongPtrW, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    WM_CLOSE, WM_COMMAND, WM_DROPFILES, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_EX_CONTROLPARENT,
-    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VSCROLL,
+    CREATESTRUCTW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL,
+    ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GetWindowLongPtrW, HMENU, RegisterClassExW, SW_HIDE,
+    SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_CREATE,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETFONT,
+    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
-use super::settings::{ChildFactory, create_ui_font};
+use super::canvas::{
+    ButtonStyle, CanvasResources, IconKind, RectF, apply_dwm_window_theme, d2d_color,
+    detect_windows_theme, draw_button, draw_card, draw_dropzone, draw_icon, draw_progress_bar,
+    draw_segmented, draw_text, request_mouse_leave, scaled_window_size, segmented_rects,
+};
 use crate::storage::config::LanguageMode;
+use crate::ui::theme::{ImportLayoutMetrics, ThemePalette, language_segment_label};
 
-const CHOOSE: usize = 1;
-const CANCEL: usize = 2;
-const COPY: usize = 3;
-const SAVE: usize = 4;
 const TITLE: PCWSTR = w!("Диктор — Распознавание файла");
 
 pub enum ImportAction {
@@ -43,20 +55,160 @@ pub enum ImportAction {
     Save,
 }
 
-pub struct ImportWindow {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImportControlId {
+    ChooseBtn,
+    LangSeg(usize),
+    CancelBtn,
+    CopyBtn,
+    SaveBtn,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ImportLayout {
+    card_top: RectF,
+    drop_zone: RectF,
+    btn_choose: RectF,
+    seg_lang: RectF,
+    btn_cancel: RectF,
+    progress_bar: RectF,
+    status_label: RectF,
+    card_result: RectF,
+    edit_frame: RectF,
+    edit_inner: RectF,
+    btn_copy: RectF,
+    btn_save: RectF,
+}
+
+fn compute_import_layout() -> ImportLayout {
+    let w = ImportLayoutMetrics::WIDTH;
+    let pad = ImportLayoutMetrics::PAD_X;
+    let cw = w - pad * 2.0; // 558.0
+    let inner_x = pad + 12.0;
+    let inner_w = cw - 24.0; // 534.0
+
+    ImportLayout {
+        card_top: RectF::xywh(pad, 14.0, cw, 154.0),
+        drop_zone: RectF::xywh(inner_x, 26.0, inner_w, 60.0),
+        btn_choose: RectF::xywh(inner_x + inner_w - 142.0, 40.0, 130.0, 32.0),
+        seg_lang: RectF::xywh(inner_x + 52.0, 96.0, 210.0, 30.0),
+        btn_cancel: RectF::xywh(inner_x + inner_w - 110.0, 96.0, 110.0, 30.0),
+        progress_bar: RectF::xywh(inner_x, 134.0, inner_w, 4.0),
+        status_label: RectF::xywh(inner_x, 142.0, inner_w, 18.0),
+
+        card_result: RectF::xywh(pad, 180.0, cw, 262.0),
+        edit_frame: RectF::xywh(inner_x, 210.0, inner_w, 176.0),
+        edit_inner: RectF::xywh(inner_x + 8.0, 216.0, inner_w - 16.0, 164.0),
+        btn_copy: RectF::xywh(inner_x + inner_w - 274.0, 398.0, 126.0, 32.0),
+        btn_save: RectF::xywh(inner_x + inner_w - 140.0, 398.0, 140.0, 32.0),
+    }
+}
+
+fn hit_test_import(layout: &ImportLayout, x: f32, y: f32) -> Option<ImportControlId> {
+    if layout.btn_choose.contains(x, y) {
+        return Some(ImportControlId::ChooseBtn);
+    }
+    for (idx, seg) in segmented_rects(layout.seg_lang, 3).into_iter().enumerate() {
+        if seg.contains(x, y) {
+            return Some(ImportControlId::LangSeg(idx));
+        }
+    }
+    if layout.btn_cancel.contains(x, y) {
+        return Some(ImportControlId::CancelBtn);
+    }
+    if layout.btn_copy.contains(x, y) {
+        return Some(ImportControlId::CopyBtn);
+    }
+    if layout.btn_save.contains(x, y) {
+        return Some(ImportControlId::SaveBtn);
+    }
+    None
+}
+
+const IMPORT_FOCUS_ORDER: [ImportControlId; 5] = [
+    ImportControlId::ChooseBtn,
+    ImportControlId::LangSeg(0),
+    ImportControlId::CancelBtn,
+    ImportControlId::CopyBtn,
+    ImportControlId::SaveBtn,
+];
+
+struct ImportState {
     hwnd: HWND,
-    font: HFONT,
-    _actions: Box<Sender<ImportAction>>,
-    language: HWND,
-    status: HWND,
-    progress: HWND,
+    dpi: u32,
+    palette: ThemePalette,
+    res: CanvasResources,
+    rt: Option<ID2D1HwndRenderTarget>,
+    layout: ImportLayout,
     edit: HWND,
-    choose: HWND,
-    cancel: HWND,
-    copy: HWND,
-    save: HWND,
+    edit_font: HFONT,
+    edit_brush: HBRUSH,
+    actions: Sender<ImportAction>,
+
+    language: LanguageMode,
+    status_text: String,
+    progress_pct: u8,
     text: String,
     busy: bool,
+    hovered: Option<ImportControlId>,
+    pressed: Option<ImportControlId>,
+    focused: Option<ImportControlId>,
+    tracking_mouse: bool,
+}
+
+impl ImportState {
+    fn invalidate(&self) {
+        if !self.hwnd.0.is_null() {
+            unsafe {
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
+            }
+        }
+    }
+
+    fn recreate_edit_brush(&mut self) {
+        unsafe {
+            if !self.edit_brush.0.is_null() {
+                let _ = DeleteObject(self.edit_brush.into());
+            }
+            self.edit_brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(
+                self.palette.subtle_bg.to_colorref(),
+            ));
+            if !self.edit.0.is_null() {
+                let _ = InvalidateRect(Some(self.edit), None, true);
+            }
+        }
+    }
+
+    fn position_edit(&self) {
+        if self.edit.0.is_null() {
+            return;
+        }
+        let scale = self.dpi.max(96) as f32 / 96.0;
+        let r = self.layout.edit_inner;
+        unsafe {
+            let _ = SetWindowPos(
+                self.edit,
+                None,
+                (r.left * scale).round() as i32,
+                (r.top * scale).round() as i32,
+                (r.width() * scale).round() as i32,
+                (r.height() * scale).round() as i32,
+                SWP_NOZORDER,
+            );
+        }
+    }
+
+    fn refresh_theme(&mut self) {
+        self.palette = ThemePalette::for_mode(detect_windows_theme());
+        apply_dwm_window_theme(self.hwnd, &self.palette);
+        self.recreate_edit_brush();
+        self.invalidate();
+    }
+}
+
+pub struct ImportWindow {
+    hwnd: HWND,
+    state: Rc<RefCell<ImportState>>,
 }
 
 impl ImportWindow {
@@ -73,119 +225,58 @@ impl ImportWindow {
                 hInstance: instance,
                 hIcon: icon,
                 hIconSm: icon,
-                hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut _),
                 lpszClassName: class,
                 ..Default::default()
             };
             RegisterClassExW(&wc);
+
+            let res = CanvasResources::new()?;
+            let palette = ThemePalette::for_mode(detect_windows_theme());
+            let state = Rc::new(RefCell::new(ImportState {
+                hwnd: HWND::default(),
+                dpi: 96,
+                palette,
+                res,
+                rt: None,
+                layout: compute_import_layout(),
+                edit: HWND::default(),
+                edit_font: HFONT::default(),
+                edit_brush: HBRUSH::default(),
+                actions,
+                language: LanguageMode::Auto,
+                status_text: "Ожидает аудиофайл".to_string(),
+                progress_pct: 0,
+                text: String::new(),
+                busy: false,
+                hovered: None,
+                pressed: None,
+                focused: None,
+                tracking_mouse: false,
+            }));
+
+            let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            let ex_style = WS_EX_CONTROLPARENT;
+            let raw_ptr = Rc::into_raw(state.clone());
             let hwnd = CreateWindowExW(
-                WS_EX_CONTROLPARENT,
+                ex_style,
                 class,
                 TITLE,
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                style,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                620,
-                480,
+                610,
+                495,
                 None,
                 None,
                 Some(instance),
-                None,
+                Some(raw_ptr as *const _),
             )
-            .map_err(|error| format!("Не удалось открыть окно распознавания файла: {error}"))?;
-            let actions = Box::new(actions);
-            SetWindowLongPtrW(
-                hwnd,
-                GWLP_USERDATA,
-                (&*actions as *const Sender<ImportAction>) as isize,
-            );
-            DragAcceptFiles(hwnd, true);
+            .map_err(|error| {
+                let _ = Rc::from_raw(raw_ptr);
+                format!("Не удалось открыть окно распознавания файла: {error}")
+            })?;
 
-            let dpi = GetDpiForWindow(hwnd).max(96);
-            let scale = |px| (px * dpi as i32) / 96;
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                scale(620),
-                scale(480),
-                SWP_NOMOVE | SWP_NOZORDER,
-            );
-            let font = create_ui_font(dpi);
-            let controls = ChildFactory {
-                parent: hwnd,
-                hinst: instance,
-                font,
-                dpi: dpi as i32,
-            };
-            controls.label(
-                "Перетащите аудиофайл сюда или выберите его.",
-                [18, 19, 375, 22],
-            );
-            let button = |label, rect, id| {
-                controls.make(
-                    "BUTTON",
-                    label,
-                    BS_PUSHBUTTON as u32 | WS_TABSTOP.0,
-                    rect,
-                    id as isize,
-                )
-            };
-            let choose = button("Выбрать файл…", [435, 14, 150, 32], CHOOSE);
-            controls.label("Язык распознавания", [18, 65, 140, 22]);
-            let language = controls.make(
-                "COMBOBOX",
-                "",
-                CBS_DROPDOWNLIST as u32 | WS_TABSTOP.0,
-                [161, 60, 240, 150],
-                10,
-            );
-            for mode in LanguageMode::all() {
-                let name = wide(mode.label_ru());
-                SendMessageW(
-                    language,
-                    CB_ADDSTRING,
-                    None,
-                    Some(LPARAM(name.as_ptr() as isize)),
-                );
-            }
-            let cancel = button("Отменить", [435, 58, 150, 30], CANCEL);
-            let progress_class = String::from_utf16_lossy(PROGRESS_CLASSW.as_wide());
-            let progress = controls.make(&progress_class, "", 0, [18, 101, 567, 8], 11);
-            let status = controls.label("Ожидает аудиофайл", [18, 118, 567, 38]);
-            controls.label("Распознанный текст", [18, 165, 567, 20]);
-            let edit = controls.make(
-                "EDIT",
-                "",
-                ES_MULTILINE as u32
-                    | ES_READONLY as u32
-                    | ES_AUTOVSCROLL as u32
-                    | WS_BORDER.0
-                    | WS_VSCROLL.0
-                    | WS_TABSTOP.0,
-                [18, 190, 567, 183],
-                12,
-            );
-            let copy = button("Копировать", [282, 388, 138, 32], COPY);
-            let save = button("Сохранить TXT…", [435, 388, 150, 32], SAVE);
-            let mut view = Self {
-                hwnd,
-                font,
-                _actions: actions,
-                language,
-                status,
-                progress,
-                edit,
-                choose,
-                cancel,
-                copy,
-                save,
-                text: String::new(),
-                busy: false,
-            };
-            view.set_busy(false);
-            Ok(view)
+            Ok(Self { hwnd, state })
         }
     }
 
@@ -194,75 +285,72 @@ impl ImportWindow {
     }
 
     pub fn show(&self, language: LanguageMode) {
-        unsafe {
-            if !self.busy {
-                let index = LanguageMode::all()
-                    .iter()
-                    .position(|&mode| mode == language)
-                    .unwrap_or(0);
-                SendMessageW(self.language, CB_SETCURSEL, Some(WPARAM(index)), None);
+        {
+            let mut st = self.state.borrow_mut();
+            if !st.busy {
+                st.language = language;
             }
+            st.refresh_theme();
+        }
+        unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
 
     pub fn language(&self) -> LanguageMode {
-        let index = unsafe { SendMessageW(self.language, CB_GETCURSEL, None, None) }.0 as usize;
-        LanguageMode::all()
-            .get(index)
-            .copied()
-            .unwrap_or(LanguageMode::Auto)
+        self.state.borrow().language
     }
 
     pub fn set_busy(&mut self, busy: bool) {
-        self.busy = busy;
-        unsafe {
-            let _ = EnableWindow(self.choose, !busy);
-            let _ = EnableWindow(self.language, !busy);
-            let _ = EnableWindow(self.cancel, busy);
-            let _ = EnableWindow(self.copy, !self.text.is_empty());
-            let _ = EnableWindow(self.save, !self.text.is_empty());
-        }
+        let mut st = self.state.borrow_mut();
+        st.busy = busy;
+        st.invalidate();
     }
 
     pub fn report(&self, text: &str) {
-        let text = wide(text);
-        let _ = unsafe { SetWindowTextW(self.status, PCWSTR(text.as_ptr())) };
+        let mut st = self.state.borrow_mut();
+        st.status_text = text.to_string();
+        st.invalidate();
     }
 
     pub fn progress(&self, percent: u32) {
-        let _ = unsafe {
-            SendMessageW(
-                self.progress,
-                PBM_SETPOS,
-                Some(WPARAM(percent as usize)),
-                None,
-            )
-        };
+        let mut st = self.state.borrow_mut();
+        st.progress_pct = percent.min(100) as u8;
+        st.invalidate();
     }
 
     pub fn finish(&mut self, result: Result<Option<String>, String>) {
-        match result {
-            Ok(Some(text)) if !text.trim().is_empty() => {
-                self.text = text;
-                let lines = wide(&self.text.replace('\n', "\r\n"));
-                let _ = unsafe { SetWindowTextW(self.edit, PCWSTR(lines.as_ptr())) };
-                self.progress(100);
-                self.report("Готово. Текст можно скопировать или сохранить.");
+        let text_to_set = {
+            let mut st = self.state.borrow_mut();
+            match result {
+                Ok(Some(text)) if !text.trim().is_empty() => {
+                    st.text = text;
+                    st.progress_pct = 100;
+                    st.status_text = "Готово. Текст можно скопировать или сохранить.".to_string();
+                    Some(st.text.replace('\n', "\r\n"))
+                }
+                Ok(Some(_)) => {
+                    st.progress_pct = 100;
+                    st.status_text = "Речь в файле не найдена.".to_string();
+                    None
+                }
+                Ok(None) => {
+                    st.progress_pct = 0;
+                    st.status_text = "Распознавание отменено.".to_string();
+                    None
+                }
+                Err(error) => {
+                    st.progress_pct = 0;
+                    st.status_text = error;
+                    None
+                }
             }
-            Ok(Some(_)) => {
-                self.progress(100);
-                self.report("Речь в файле не найдена.");
-            }
-            Ok(None) => {
-                self.progress(0);
-                self.report("Распознавание отменено.");
-            }
-            Err(error) => {
-                self.progress(0);
-                self.report(&error);
-            }
+        };
+        if let Some(lines) = text_to_set {
+            let edit = self.state.borrow().edit;
+            let wide_lines = wide(&lines);
+            let _ = unsafe { SetWindowTextW(edit, PCWSTR(wide_lines.as_ptr())) };
         }
         self.set_busy(false);
     }
@@ -272,20 +360,22 @@ impl ImportWindow {
     }
 
     pub fn copy(&self) -> Result<(), String> {
-        if self.text.is_empty() {
+        let text = self.state.borrow().text.clone();
+        if text.is_empty() {
             return Ok(());
         }
-        crate::clipboard::paste::copy_text_to_clipboard(&self.text)
+        crate::clipboard::paste::copy_text_to_clipboard(&text)
     }
 
     pub fn save(&self) -> Result<bool, String> {
-        if self.text.is_empty() {
+        let text = self.state.borrow().text.clone();
+        if text.is_empty() {
             return Ok(false);
         }
         let Some(path) = file_dialog(self.hwnd, true)? else {
             return Ok(false);
         };
-        save_transcript(&path, &self.text)?;
+        save_transcript(&path, &text)?;
         Ok(true)
     }
 }
@@ -293,10 +383,221 @@ impl ImportWindow {
 impl Drop for ImportWindow {
     fn drop(&mut self) {
         unsafe {
-            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             let _ = DestroyWindow(self.hwnd);
-            let _ = DeleteObject(self.font.into());
         }
+    }
+}
+
+fn create_edit_font(dpi: u32) -> HFONT {
+    let height = -((9.5 * dpi.max(96) as f32) / 72.0).round() as i32;
+    let face = wide("Segoe UI");
+    unsafe {
+        CreateFontW(
+            height.min(-12),
+            0,
+            0,
+            0,
+            FW_NORMAL.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
+            PCWSTR(face.as_ptr()),
+        )
+    }
+}
+
+fn paint_import(st: &mut ImportState) {
+    if st.rt.is_none() {
+        let Ok(rt) = st.res.create_hwnd_target(st.hwnd, st.dpi as f32) else {
+            return;
+        };
+        st.rt = Some(rt);
+    }
+    let Some(rt) = st.rt.as_ref() else {
+        return;
+    };
+
+    let p = st.palette;
+    let l = st.layout;
+    let res = &st.res;
+
+    unsafe {
+        rt.BeginDraw();
+        rt.Clear(Some(&d2d_color(p.window_bg)));
+
+        // Верхняя карточка: Drop-зона, выбор языка, отмена и прогресс
+        draw_card(rt, l.card_top, ImportLayoutMetrics::CARD_RADIUS, &p);
+        draw_dropzone(rt, res, l.drop_zone, false, &p);
+
+        draw_icon(
+            rt,
+            res,
+            IconKind::AudioFile,
+            l.drop_zone.left + 26.0,
+            (l.drop_zone.top + l.drop_zone.bottom) * 0.5,
+            20.0,
+            p.accent,
+        );
+        draw_text(
+            rt,
+            "Перетащите аудиофайл сюда или выберите на диске",
+            &res.fmt_body_medium,
+            RectF::xywh(l.drop_zone.left + 48.0, l.drop_zone.top + 10.0, 324.0, 20.0),
+            p.text_primary,
+        );
+        draw_text(
+            rt,
+            "Поддержка WAV, MP3, M4A, OGG, FLAC, OPUS, WEBM",
+            &res.fmt_caption,
+            RectF::xywh(l.drop_zone.left + 48.0, l.drop_zone.top + 31.0, 324.0, 18.0),
+            p.text_secondary,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_choose,
+            "Выбрать файл…",
+            ButtonStyle::Primary,
+            st.hovered == Some(ImportControlId::ChooseBtn),
+            st.focused == Some(ImportControlId::ChooseBtn),
+            st.busy,
+            None,
+            &p,
+        );
+
+        draw_text(
+            rt,
+            "Язык",
+            &res.fmt_body,
+            RectF::xywh(l.card_top.left + 12.0, l.seg_lang.top, 48.0, l.seg_lang.height()),
+            p.text_secondary,
+        );
+        let lang_labels = [
+            language_segment_label(LanguageMode::Auto),
+            language_segment_label(LanguageMode::Ru),
+            language_segment_label(LanguageMode::En),
+        ];
+        let lang_idx = LanguageMode::all()
+            .iter()
+            .position(|&m| m == st.language)
+            .unwrap_or(0);
+        let hovered_lang = match st.hovered {
+            Some(ImportControlId::LangSeg(i)) => Some(i),
+            _ => None,
+        };
+        draw_segmented(
+            rt,
+            res,
+            l.seg_lang,
+            &lang_labels,
+            lang_idx,
+            hovered_lang,
+            matches!(st.focused, Some(ImportControlId::LangSeg(_))),
+            st.busy,
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_cancel,
+            "Отменить",
+            ButtonStyle::Secondary,
+            st.hovered == Some(ImportControlId::CancelBtn),
+            st.focused == Some(ImportControlId::CancelBtn),
+            !st.busy,
+            None,
+            &p,
+        );
+
+        draw_progress_bar(rt, l.progress_bar, st.progress_pct, &p);
+        draw_text(
+            rt,
+            &st.status_text,
+            &res.fmt_caption,
+            l.status_label,
+            p.text_secondary,
+        );
+
+        // Нижняя карточка: результат
+        draw_card(rt, l.card_result, ImportLayoutMetrics::CARD_RADIUS, &p);
+        draw_text(
+            rt,
+            "РАСПОЗНАННЫЙ ТЕКСТ",
+            &res.fmt_section,
+            RectF::xywh(l.card_result.left + 12.0, l.card_result.top + 10.0, 250.0, 16.0),
+            p.text_secondary,
+        );
+
+        if let (Some(fill), Some(stroke)) = (
+            super::canvas::brush(rt, p.subtle_bg),
+            super::canvas::brush(rt, p.border),
+        ) {
+            let rr = l.edit_frame.rounded(8.0);
+            rt.FillRoundedRectangle(&rr, &fill);
+            rt.DrawRoundedRectangle(&rr, &stroke, 1.0, None);
+        }
+
+        let has_text = !st.text.is_empty();
+        draw_button(
+            rt,
+            res,
+            l.btn_copy,
+            "Копировать",
+            ButtonStyle::Secondary,
+            st.hovered == Some(ImportControlId::CopyBtn),
+            st.focused == Some(ImportControlId::CopyBtn),
+            !has_text,
+            Some(IconKind::Copy),
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_save,
+            "Сохранить TXT…",
+            ButtonStyle::Primary,
+            st.hovered == Some(ImportControlId::SaveBtn),
+            st.focused == Some(ImportControlId::SaveBtn),
+            !has_text,
+            Some(IconKind::Save),
+            &p,
+        );
+
+        let hr = rt.EndDraw(None, None);
+        if hr == Err(D2DERR_RECREATE_TARGET.into()) {
+            st.rt = None;
+        }
+    }
+}
+
+fn activate_import_control(st: &mut ImportState, id: ImportControlId) {
+    match id {
+        ImportControlId::ChooseBtn if !st.busy => {
+            let _ = st.actions.send(ImportAction::Choose);
+        }
+        ImportControlId::LangSeg(idx) if !st.busy => {
+            if let Some(&lang) = LanguageMode::all().get(idx)
+                && st.language != lang
+            {
+                st.language = lang;
+                st.invalidate();
+            }
+        }
+        ImportControlId::CancelBtn if st.busy => {
+            let _ = st.actions.send(ImportAction::Cancel);
+        }
+        ImportControlId::CopyBtn if !st.text.is_empty() => {
+            let _ = st.actions.send(ImportAction::Copy);
+        }
+        ImportControlId::SaveBtn if !st.text.is_empty() => {
+            let _ = st.actions.send(ImportAction::Save);
+        }
+        _ => {}
     }
 }
 
@@ -395,36 +696,287 @@ pub(super) fn dropped_file(wparam: WPARAM) -> Result<PathBuf, String> {
     }
 }
 
+fn dip_coords(lparam: LPARAM, dpi: u32) -> (f32, f32) {
+    let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
+    let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+    let scale = dpi.max(96) as f32 / 96.0;
+    (x_px / scale, y_px / scale)
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let action = match message {
-        WM_CLOSE => {
-            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
-            return LRESULT(0);
+    unsafe {
+        match message {
+            WM_CREATE => {
+                let cs = &*(lparam.0 as *const CREATESTRUCTW);
+                let state_ptr = cs.lpCreateParams as *const RefCell<ImportState>;
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
+
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                let edit_font = create_edit_font(dpi);
+                let edit = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("EDIT"),
+                    w!(""),
+                    WINDOW_STYLE(
+                        WS_CHILD.0
+                            | WS_VISIBLE.0
+                            | WS_VSCROLL.0
+                            | WS_TABSTOP.0
+                            | ES_MULTILINE as u32
+                            | ES_READONLY as u32
+                            | ES_AUTOVSCROLL as u32,
+                    ),
+                    0,
+                    0,
+                    100,
+                    100,
+                    Some(hwnd),
+                    Some(HMENU(12 as *mut _)),
+                    Some(cs.hInstance),
+                    None,
+                )
+                .unwrap_or_default();
+                if !edit.0.is_null() {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                        edit,
+                        WM_SETFONT,
+                        Some(WPARAM(edit_font.0 as usize)),
+                        Some(LPARAM(1)),
+                    );
+                }
+
+                let state_rc = Rc::from_raw(state_ptr);
+                let state_clone = state_rc.clone();
+                let _ = Rc::into_raw(state_rc);
+                {
+                    let mut st = state_clone.borrow_mut();
+                    st.hwnd = hwnd;
+                    st.dpi = dpi;
+                    st.edit = edit;
+                    st.edit_font = edit_font;
+                    st.recreate_edit_brush();
+                    st.position_edit();
+                    apply_dwm_window_theme(hwnd, &st.palette);
+                    DragAcceptFiles(hwnd, true);
+                }
+
+                let style =
+                    WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+                let (win_w, win_h) = scaled_window_size(
+                    ImportLayoutMetrics::WIDTH,
+                    ImportLayoutMetrics::HEIGHT,
+                    style,
+                    WS_EX_CONTROLPARENT,
+                    dpi,
+                );
+                let _ = SetWindowPos(hwnd, None, 0, 0, win_w, win_h, SWP_NOMOVE | SWP_NOZORDER);
+                LRESULT(0)
+            }
+            WM_ERASEBKGND => LRESULT(1),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let _ = BeginPaint(hwnd, &mut ps);
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    paint_import(&mut rc.borrow_mut());
+                }
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let st = rc.borrow();
+                    let hdc = HDC(wparam.0 as *mut _);
+                    let _ = SetBkColor(
+                        hdc,
+                        windows::Win32::Foundation::COLORREF(st.palette.subtle_bg.to_colorref()),
+                    );
+                    let _ = SetTextColor(
+                        hdc,
+                        windows::Win32::Foundation::COLORREF(
+                            st.palette.text_primary.to_colorref(),
+                        ),
+                    );
+                    return LRESULT(st.edit_brush.0 as isize);
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
+            WM_SIZE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let st = rc.borrow();
+                    let w = (lparam.0 & 0xFFFF) as u32;
+                    let h = ((lparam.0 >> 16) & 0xFFFF) as u32;
+                    if let Some(rt) = st.rt.as_ref()
+                        && w > 0
+                        && h > 0
+                    {
+                        let _ = rt.Resize(&D2D_SIZE_U {
+                            width: w,
+                            height: h,
+                        });
+                    }
+                    st.position_edit();
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let new_dpi = (wparam.0 & 0xFFFF) as u32;
+                    st.dpi = new_dpi.max(96);
+                    if let Some(rt) = st.rt.as_ref() {
+                        rt.SetDpi(st.dpi as f32, st.dpi as f32);
+                    }
+                    st.position_edit();
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_SETTINGCHANGE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    rc.borrow_mut().refresh_theme();
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    if !st.tracking_mouse {
+                        request_mouse_leave(hwnd);
+                        st.tracking_mouse = true;
+                    }
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    let next = hit_test_import(&st.layout, x, y);
+                    if next != st.hovered {
+                        st.hovered = next;
+                        st.invalidate();
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    st.tracking_mouse = false;
+                    if st.hovered.is_some() || st.pressed.is_some() {
+                        st.hovered = None;
+                        st.pressed = None;
+                        st.invalidate();
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    st.pressed = hit_test_import(&st.layout, x, y);
+                    st.focused = st.pressed;
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    let released = hit_test_import(&st.layout, x, y);
+                    let pressed = st.pressed.take();
+                    if let (Some(p_id), Some(r_id)) = (pressed, released)
+                        && p_id == r_id
+                    {
+                        activate_import_control(&mut st, r_id);
+                    }
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_KEYDOWN => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let vk = wparam.0 as u16;
+                    if vk == VK_TAB.0 {
+                        let shift = (GetKeyState(VK_SHIFT.0 as i32) & (0x8000u16 as i16)) != 0;
+                        let cur = st
+                            .focused
+                            .and_then(|f| IMPORT_FOCUS_ORDER.iter().position(|x| std::mem::discriminant(x) == std::mem::discriminant(&f)));
+                        let next_idx = match (cur, shift) {
+                            (None, false) => 0,
+                            (None, true) => IMPORT_FOCUS_ORDER.len() - 1,
+                            (Some(i), false) => (i + 1) % IMPORT_FOCUS_ORDER.len(),
+                            (Some(0), true) => IMPORT_FOCUS_ORDER.len() - 1,
+                            (Some(i), true) => i - 1,
+                        };
+                        st.focused = Some(IMPORT_FOCUS_ORDER[next_idx]);
+                        st.invalidate();
+                        return LRESULT(0);
+                    } else if vk == VK_SPACE.0 || vk == VK_RETURN.0 {
+                        if let Some(fid) = st.focused {
+                            activate_import_control(&mut st, fid);
+                            return LRESULT(0);
+                        }
+                    } else if (vk == VK_LEFT.0 || vk == VK_RIGHT.0)
+                        && matches!(st.focused, Some(ImportControlId::LangSeg(_)))
+                        && !st.busy
+                    {
+                        let delta: isize = if vk == VK_RIGHT.0 { 1 } else { -1 };
+                        let cur = LanguageMode::all()
+                            .iter()
+                            .position(|&l| l == st.language)
+                            .unwrap_or(0) as isize;
+                        let next = (cur + delta).rem_euclid(3) as usize;
+                        activate_import_control(&mut st, ImportControlId::LangSeg(next));
+                        return LRESULT(0);
+                    }
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
+            WM_CLOSE => {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let _ = rc.borrow().actions.send(ImportAction::Drop(dropped_file(wparam)));
+                }
+                LRESULT(0)
+            }
+            WM_NCDESTROY => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ImportState>;
+                if !ptr.is_null() {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                    let rc = Rc::from_raw(ptr);
+                    let st = rc.borrow();
+                    if !st.edit_font.0.is_null() {
+                        let _ = DeleteObject(st.edit_font.into());
+                    }
+                    if !st.edit_brush.0.is_null() {
+                        let _ = DeleteObject(st.edit_brush.into());
+                    }
+                    drop(st);
+                    drop(rc);
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
+            _ => DefWindowProcW(hwnd, message, wparam, lparam),
         }
-        WM_DROPFILES => Some(ImportAction::Drop(dropped_file(wparam))),
-        WM_COMMAND if (wparam.0 >> 16) == 0 => match wparam.0 & 0xFFFF {
-            CHOOSE => Some(ImportAction::Choose),
-            CANCEL => Some(ImportAction::Cancel),
-            COPY => Some(ImportAction::Copy),
-            SAVE => Some(ImportAction::Save),
-            _ => None,
-        },
-        _ => None,
-    };
-    if let Some(action) = action {
-        let sender =
-            unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Sender<ImportAction>;
-        if let Some(sender) = unsafe { sender.as_ref() } {
-            let _ = sender.send(action);
-        }
-        return LRESULT(0);
     }
-    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
 #[cfg(test)]
@@ -432,6 +984,7 @@ mod tests {
     use super::*;
     use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
     use windows::Win32::UI::Shell::DROPFILES;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
 
     fn shell_drop(paths: &[&str]) -> WPARAM {
         let list: Vec<u16> = paths
@@ -455,6 +1008,25 @@ mod tests {
             let _ = GlobalUnlock(handle);
             WPARAM(handle.0 as usize)
         }
+    }
+
+    #[test]
+    fn import_layout_fits_bounds_and_hit_tests_cleanly() {
+        let l = compute_import_layout();
+        assert!(l.card_top.bottom < l.card_result.top);
+        assert!(l.card_result.bottom < ImportLayoutMetrics::HEIGHT);
+        assert!(l.btn_save.bottom <= ImportLayoutMetrics::HEIGHT - 12.0);
+
+        let choose_cx = (l.btn_choose.left + l.btn_choose.right) * 0.5;
+        let choose_cy = (l.btn_choose.top + l.btn_choose.bottom) * 0.5;
+        assert_eq!(hit_test_import(&l, choose_cx, choose_cy), Some(ImportControlId::ChooseBtn));
+
+        let lang_segs = segmented_rects(l.seg_lang, 3);
+        assert_eq!(
+            hit_test_import(&l, (lang_segs[2].left + lang_segs[2].right) * 0.5, (lang_segs[2].top + lang_segs[2].bottom) * 0.5),
+            Some(ImportControlId::LangSeg(2))
+        );
+        assert_eq!(hit_test_import(&l, 1.0, 1.0), None);
     }
 
     #[test]

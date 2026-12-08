@@ -30,6 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
+use crate::ui::theme::OverlayWaveState;
+
 const OVERLAY_CLASS: &str = "TinyASRDesktopOverlayPill";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,8 +75,7 @@ pub struct OverlayWindow {
     text_format: IDWriteTextFormat,
     hint_format: IDWriteTextFormat,
     model: OverlayModel,
-    bar_history: [f32; 7],
-    tick: usize,
+    wave: OverlayWaveState,
 }
 
 impl OverlayWindow {
@@ -172,20 +173,14 @@ impl OverlayWindow {
                 text_format,
                 hint_format,
                 model: OverlayModel::default(),
-                bar_history: [0.12; 7],
-                tick: 0,
+                wave: OverlayWaveState::default(),
             })
         }
     }
 
     pub fn update(&mut self, model: OverlayModel) {
         self.model = model;
-        self.tick = self.tick.wrapping_add(1);
-
-        // Сдвигаем историю баров волны для живой анимации
-        self.bar_history.rotate_left(1);
-        let jitter = ((self.tick % 3) as f32) * 0.06;
-        self.bar_history[6] = (self.model.level_rms + jitter).clamp(0.10, 1.0);
+        self.wave.step(self.model.level_rms);
 
         if self.model.phase == OverlayPhase::Hidden {
             unsafe {
@@ -201,6 +196,7 @@ impl OverlayWindow {
         self.model.phase = OverlayPhase::Hidden;
         self.model.live_text.clear();
         self.model.level_rms = 0.0;
+        self.wave.reset();
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -370,21 +366,37 @@ impl OverlayWindow {
                         radiusY: radius,
                     };
                     self.dc_target.FillRoundedRectangle(&pill, &bg_brush);
+                    if let Ok(inner_brush) = self.dc_target.CreateSolidColorBrush(
+                        &D2D1_COLOR_F {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 1.0,
+                            a: 0.08,
+                        },
+                        None,
+                    ) {
+                        let inner = D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: 2.7,
+                                top: 2.7,
+                                right: dip_w - 2.7,
+                                bottom: dip_h - 2.7,
+                            },
+                            radiusX: (radius - 1.2).max(4.0),
+                            radiusY: (radius - 1.2).max(4.0),
+                        };
+                        self.dc_target
+                            .DrawRoundedRectangle(&inner, &inner_brush, 1.0, None);
+                    }
                     self.dc_target
                         .DrawRoundedRectangle(&pill, &border_brush, 1.3, None);
 
-                    // Волна микрофона слева (7 вертикальных столбиков)
+                    // Плавная волна микрофона слева (7 вертикальных столбиков)
                     let wave_x0 = 20.0_f32;
                     let wave_cy = dip_h / 2.0;
                     let max_bar_h = dip_h - 24.0;
-                    for (idx, &lvl) in self.bar_history.iter().enumerate() {
-                        let weight = match idx {
-                            3 => 1.0,
-                            2 | 4 => 0.82,
-                            1 | 5 => 0.62,
-                            _ => 0.45,
-                        };
-                        let bh = (6.0 + max_bar_h * lvl * weight).clamp(5.0, max_bar_h);
+                    for (idx, &lvl) in self.wave.bars.iter().enumerate() {
+                        let bh = (5.0 + max_bar_h * lvl).clamp(5.0, max_bar_h);
                         let bx = wave_x0 + (idx as f32) * 7.0;
                         let bar = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
@@ -401,9 +413,9 @@ impl OverlayWindow {
 
                     // Текстовая область справа
                     let text_rect = D2D_RECT_F {
-                        left: 82.0,
+                        left: 84.0,
                         top: 8.0,
-                        right: dip_w - 18.0,
+                        right: dip_w - 20.0,
                         bottom: dip_h - 8.0,
                     };
 

@@ -4,60 +4,45 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use crossbeam_channel::{Sender, unbounded};
-use windows::Win32::Foundation::{HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, DeleteObject, HBRUSH, HFONT};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
+use windows::Win32::Graphics::Direct2D::ID2D1HwndRenderTarget;
+use windows::Win32::Graphics::Gdi::{BeginPaint, ClientToScreen, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::{
-    ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    PBM_SETPOS, PBM_SETRANGE32, PROGRESS_CLASSW,
-};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB};
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-    CBS_DROPDOWNLIST, CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, HMENU, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_DROPFILES, WM_NCDESTROY, WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD,
-    WS_EX_CONTROLPARENT, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer, MF_CHECKED, MF_STRING,
+    MF_UNCHECKED, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN,
+    TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_CREATE,
+    WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW,
+    WS_CAPTION, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 use windows::core::PCWSTR;
 
+use super::canvas::{
+    ButtonStyle, CanvasResources, IconKind, RectF, apply_dwm_window_theme, brush, d2d_color,
+    detect_windows_theme, draw_button, draw_card, draw_icon, draw_keycaps, draw_progress_bar,
+    draw_segmented, draw_selector, draw_switch, draw_text, draw_vu_meter, request_mouse_leave,
+    scaled_window_size, segmented_rects, wide_null,
+};
 use crate::audio::capture::{AudioInputDeviceInfo, list_input_devices};
 use crate::hotkey::binding::{HotkeyBinding, ModifierKey, TriggerMode, VK_ESCAPE, is_modifier_vk};
 use crate::hotkey::win32_hook::Win32KeyboardHook;
 use crate::storage::config::{LanguageMode, UserConfig};
+use crate::ui::theme::{
+    SettingsLayoutMetrics, ThemePalette, hotkey_keycaps, language_segment_label, smooth_level,
+    trigger_mode_segment_label,
+};
 use crate::update::UpdateStatus;
 
 const SETTINGS_CLASS: &str = "TinyASRDesktopSettingsWnd";
-
-const IDC_HOTKEY_DISPLAY: isize = 101;
-const IDC_HOTKEY_CHANGE: isize = 102;
-const IDC_TRIGGER_MODE: isize = 103;
-const IDC_MIC_COMBO: isize = 104;
-const IDC_MIC_TEST_BTN: isize = 105;
-const IDC_MIC_METER: isize = 106;
-const IDC_LANG_COMBO: isize = 107;
-const IDC_CHK_LIVE_TEXT: isize = 108;
-const IDC_CHK_SOUND: isize = 109;
-const IDC_CHK_AUTOSTART: isize = 110;
-const IDC_BTN_MINIMIZE: isize = 111;
-const IDC_BTN_EXIT: isize = 112;
-const IDC_BTN_IMPORT: isize = 113;
-const IDC_CHK_AUTO_UPDATES: isize = 114;
-const IDC_BTN_UPDATE: isize = 115;
-const IDC_BTN_RELEASE_NOTES: isize = 116;
-const IDC_UPDATE_PROGRESS: isize = 117;
-const IDC_UPDATE_STATUS: isize = 118;
-
-const BN_CLICKED: u32 = 0;
-const CBN_SELCHANGE: u32 = 1;
-const BM_GETCHECK: u32 = 0x00F0;
-const BM_SETCHECK: u32 = 0x00F1;
-const BST_CHECKED: usize = 1;
-const BST_UNCHECKED: usize = 0;
+const TIMER_ANIM_ID: usize = 77;
 
 pub static HOTKEY_CAPTURE_RX: Mutex<Option<crossbeam_channel::Receiver<(u32, bool)>>> =
     Mutex::new(None);
@@ -75,15 +60,184 @@ pub enum SettingsAction {
     OpenReleaseNotes,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ControlId {
+    HotkeyBtn,
+    ModeSeg(usize),
+    LangSeg(usize),
+    MicSelector,
+    MicTestBtn,
+    SwitchLive,
+    SwitchSound,
+    SwitchAutostart,
+    SwitchAutoUpdates,
+    UpdateBtn,
+    ReleaseNotesBtn,
+    ImportBtn,
+    ExitBtn,
+    MinimizeBtn,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SettingsLayout {
+    header_badge: RectF,
+    header_title: RectF,
+    header_sub: RectF,
+    card_dictation: RectF,
+    keycaps_max_right: f32,
+    keycaps_start_x: f32,
+    keycaps_cy: f32,
+    btn_hotkey: RectF,
+    seg_mode: RectF,
+    seg_lang: RectF,
+    card_mic: RectF,
+    mic_selector: RectF,
+    vu_meter: RectF,
+    btn_mic_test: RectF,
+    card_system: RectF,
+    switch_rows: [RectF; 4],
+    switches: [RectF; 4],
+    divider_y: f32,
+    update_status: RectF,
+    update_progress: RectF,
+    btn_update: RectF,
+    btn_release_notes: RectF,
+    btn_import: RectF,
+    btn_exit: RectF,
+    btn_minimize: RectF,
+}
+
+fn compute_settings_layout() -> SettingsLayout {
+    let w = SettingsLayoutMetrics::WIDTH;
+    let pad = SettingsLayoutMetrics::PAD_X;
+    let cw = w - pad * 2.0; // 428.0
+    let inner_x = pad + 12.0;
+    let inner_w = cw - 24.0; // 404.0
+
+    SettingsLayout {
+        header_badge: RectF::xywh(pad, 14.0, 32.0, 32.0),
+        header_title: RectF::xywh(pad + 42.0, 11.0, cw - 42.0, 20.0),
+        header_sub: RectF::xywh(pad + 42.0, 31.0, cw - 42.0, 16.0),
+
+        card_dictation: RectF::xywh(pad, 58.0, cw, 148.0),
+        keycaps_start_x: inner_x + 74.0,
+        keycaps_cy: 102.0,
+        keycaps_max_right: inner_x + inner_w - 104.0,
+        btn_hotkey: RectF::xywh(inner_x + inner_w - 98.0, 88.0, 98.0, 28.0),
+        seg_mode: RectF::xywh(inner_x + 74.0, 124.0, inner_w - 74.0, 30.0),
+        seg_lang: RectF::xywh(inner_x + 74.0, 162.0, inner_w - 74.0, 30.0),
+
+        card_mic: RectF::xywh(pad, 216.0, cw, 98.0),
+        mic_selector: RectF::xywh(inner_x, 244.0, inner_w, 30.0),
+        vu_meter: RectF::xywh(inner_x + 62.0, 287.0, inner_w - 166.0, 10.0),
+        btn_mic_test: RectF::xywh(inner_x + inner_w - 96.0, 280.0, 96.0, 26.0),
+
+        card_system: RectF::xywh(pad, 324.0, cw, 166.0),
+        switch_rows: [
+            RectF::xywh(inner_x, 354.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 379.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 404.0, inner_w, 25.0),
+            RectF::xywh(inner_x, 429.0, inner_w, 25.0),
+        ],
+        switches: [
+            RectF::xywh(inner_x + inner_w - 38.0, 356.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 381.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 406.5, 38.0, 20.0),
+            RectF::xywh(inner_x + inner_w - 38.0, 431.5, 38.0, 20.0),
+        ],
+        divider_y: 458.0,
+        update_status: RectF::xywh(inner_x, 463.0, 224.0, 20.0),
+        update_progress: RectF::xywh(inner_x, 483.0, 224.0, 3.5),
+        btn_update: RectF::xywh(inner_x + inner_w - 172.0, 462.0, 90.0, 22.0),
+        btn_release_notes: RectF::xywh(inner_x + inner_w - 78.0, 462.0, 78.0, 22.0),
+
+        btn_import: RectF::xywh(pad, 498.0, 168.0, 32.0),
+        btn_exit: RectF::xywh(w - pad - 208.0, 498.0, 92.0, 32.0),
+        btn_minimize: RectF::xywh(w - pad - 108.0, 498.0, 108.0, 32.0),
+    }
+}
+
+fn hit_test_layout(layout: &SettingsLayout, x: f32, y: f32) -> Option<ControlId> {
+    if layout.btn_hotkey.contains(x, y) {
+        return Some(ControlId::HotkeyBtn);
+    }
+    for (idx, seg) in segmented_rects(layout.seg_mode, 3).into_iter().enumerate() {
+        if seg.contains(x, y) {
+            return Some(ControlId::ModeSeg(idx));
+        }
+    }
+    for (idx, seg) in segmented_rects(layout.seg_lang, 3).into_iter().enumerate() {
+        if seg.contains(x, y) {
+            return Some(ControlId::LangSeg(idx));
+        }
+    }
+    if layout.mic_selector.contains(x, y) {
+        return Some(ControlId::MicSelector);
+    }
+    if layout.btn_mic_test.contains(x, y) {
+        return Some(ControlId::MicTestBtn);
+    }
+    let switch_ids = [
+        ControlId::SwitchLive,
+        ControlId::SwitchSound,
+        ControlId::SwitchAutostart,
+        ControlId::SwitchAutoUpdates,
+    ];
+    for (row, id) in layout.switch_rows.iter().zip(switch_ids) {
+        if row.contains(x, y) {
+            return Some(id);
+        }
+    }
+    if layout.btn_update.contains(x, y) {
+        return Some(ControlId::UpdateBtn);
+    }
+    if layout.btn_release_notes.contains(x, y) {
+        return Some(ControlId::ReleaseNotesBtn);
+    }
+    if layout.btn_import.contains(x, y) {
+        return Some(ControlId::ImportBtn);
+    }
+    if layout.btn_exit.contains(x, y) {
+        return Some(ControlId::ExitBtn);
+    }
+    if layout.btn_minimize.contains(x, y) {
+        return Some(ControlId::MinimizeBtn);
+    }
+    None
+}
+
+const FOCUS_ORDER: [ControlId; 12] = [
+    ControlId::HotkeyBtn,
+    ControlId::ModeSeg(0),
+    ControlId::LangSeg(0),
+    ControlId::MicSelector,
+    ControlId::MicTestBtn,
+    ControlId::SwitchLive,
+    ControlId::SwitchSound,
+    ControlId::SwitchAutostart,
+    ControlId::SwitchAutoUpdates,
+    ControlId::UpdateBtn,
+    ControlId::ImportBtn,
+    ControlId::MinimizeBtn,
+];
+
 pub struct SettingsWindow {
     hwnd: HWND,
     state: Rc<RefCell<SettingsState>>,
 }
 
 struct SettingsState {
+    hwnd: HWND,
+    dpi: u32,
+    palette: ThemePalette,
+    res: CanvasResources,
+    rt: Option<ID2D1HwndRenderTarget>,
+    layout: SettingsLayout,
+
     config: UserConfig,
     devices: Vec<AudioInputDeviceInfo>,
     mic_testing: bool,
+    mic_level_smooth: f32,
     capturing_hotkey: bool,
     capture_held_mods: BTreeSet<ModifierKey>,
     capture_peak_mods: BTreeSet<ModifierKey>,
@@ -91,108 +245,82 @@ struct SettingsState {
     update_status: UpdateStatus,
     action_tx: Sender<SettingsAction>,
 
-    hwnd_banner: HWND,
-    hwnd_hotkey_label: HWND,
-    hwnd_hotkey_btn: HWND,
-    hwnd_mode_combo: HWND,
-    hwnd_mic_combo: HWND,
-    hwnd_mic_btn: HWND,
-    hwnd_mic_meter: HWND,
-    hwnd_lang_combo: HWND,
-    hwnd_chk_live: HWND,
-    hwnd_chk_sound: HWND,
-    hwnd_chk_autostart: HWND,
-    hwnd_chk_auto_updates: HWND,
-    hwnd_update_status: HWND,
-    hwnd_update_progress: HWND,
-    hwnd_update_btn: HWND,
-    hwnd_release_notes_btn: HWND,
-    font: HFONT,
+    hovered: Option<ControlId>,
+    pressed: Option<ControlId>,
+    focused: Option<ControlId>,
+    tracking_mouse: bool,
+    switch_anim: [f32; 4],
+    anim_timer_active: bool,
 }
 
-fn wide_null(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-pub(super) fn create_ui_font(dpi: u32) -> HFONT {
-    use windows::Win32::Graphics::Gdi::{
-        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH,
-        FF_DONTCARE, FW_NORMAL, OUT_DEFAULT_PRECIS,
-    };
-    let height = -((9 * dpi as i32) / 72).max(12);
-    let face = wide_null("Segoe UI");
-    unsafe {
-        CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
-            PCWSTR(face.as_ptr()),
-        )
-    }
-}
-
-pub(super) struct ChildFactory {
-    pub parent: HWND,
-    pub hinst: HINSTANCE,
-    pub font: HFONT,
-    pub dpi: i32,
-}
-
-impl ChildFactory {
-    fn sc(&self, v: i32) -> i32 {
-        (v * self.dpi) / 96
+impl SettingsState {
+    fn switch_targets(&self) -> [f32; 4] {
+        [
+            if self.config.show_live_text { 1.0 } else { 0.0 },
+            if self.config.sound_cues { 1.0 } else { 0.0 },
+            if self.config.autostart { 1.0 } else { 0.0 },
+            if self.config.auto_check_updates { 1.0 } else { 0.0 },
+        ]
     }
 
-    pub(super) unsafe fn make(
-        &self,
-        class: &str,
-        text: &str,
-        style: u32,
-        rect: [i32; 4],
-        id: isize,
-    ) -> HWND {
-        let cls_w = wide_null(class);
-        let txt_w = wide_null(text);
-        unsafe {
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls_w.as_ptr()),
-                PCWSTR(txt_w.as_ptr()),
-                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
-                self.sc(rect[0]),
-                self.sc(rect[1]),
-                self.sc(rect[2]),
-                self.sc(rect[3]),
-                Some(self.parent),
-                Some(HMENU(id as *mut _)),
-                Some(self.hinst),
-                None,
-            )
-            .unwrap_or_default();
-            if !hwnd.0.is_null() {
-                let _ = SendMessageW(
-                    hwnd,
-                    WM_SETFONT,
-                    Some(WPARAM(self.font.0 as usize)),
-                    Some(LPARAM(1)),
-                );
+    fn needs_animation(&self) -> bool {
+        if self.mic_testing && self.mic_level_smooth > 0.005 {
+            return true;
+        }
+        let targets = self.switch_targets();
+        self.switch_anim
+            .iter()
+            .zip(targets)
+            .any(|(cur, tgt)| (cur - tgt).abs() > 0.01)
+    }
+
+    fn sync_anim_timer(&mut self) {
+        let need = self.mic_testing || self.needs_animation();
+        if need && !self.anim_timer_active && !self.hwnd.0.is_null() {
+            unsafe {
+                let _ = SetTimer(Some(self.hwnd), TIMER_ANIM_ID, 33, None);
             }
-            hwnd
+            self.anim_timer_active = true;
+        } else if !need && self.anim_timer_active && !self.hwnd.0.is_null() {
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), TIMER_ANIM_ID);
+            }
+            self.anim_timer_active = false;
         }
     }
 
-    pub(super) unsafe fn label(&self, text: &str, rect: [i32; 4]) -> HWND {
-        unsafe { self.make("STATIC", text, 0, rect, 0) }
+    fn invalidate(&self) {
+        if !self.hwnd.0.is_null() {
+            unsafe {
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
+            }
+        }
+    }
+
+    fn selected_mic_label(&self) -> String {
+        if let Some(id) = self.config.input_device_id.as_deref()
+            && let Some(dev) = self.devices.iter().find(|d| d.id == id)
+        {
+            return dev.name.clone();
+        }
+        "Системный по умолчанию".to_string()
+    }
+
+    fn update_btn_info(&self) -> (String, bool) {
+        match &self.update_status {
+            UpdateStatus::Available(target) => (format!("Обновить {}", target.tag), true),
+            UpdateStatus::Checking { .. } => ("Проверка…".to_string(), false),
+            UpdateStatus::Downloading { .. } => ("Загрузка…".to_string(), false),
+            UpdateStatus::WaitingForIdle(_) => ("Ожидание…".to_string(), false),
+            UpdateStatus::Applying { .. } => ("Перезапуск…".to_string(), false),
+            _ => ("Проверить".to_string(), true),
+        }
+    }
+
+    fn refresh_theme(&mut self) {
+        self.palette = ThemePalette::for_mode(detect_windows_theme());
+        apply_dwm_window_theme(self.hwnd, &self.palette);
+        self.invalidate();
     }
 }
 
@@ -202,66 +330,67 @@ impl SettingsWindow {
         action_tx: Sender<SettingsAction>,
     ) -> Result<Self, String> {
         unsafe {
-            let icc = INITCOMMONCONTROLSEX {
-                dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-                dwICC: ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS,
-            };
-            let _ = InitCommonControlsEx(&icc);
-
-            let hinst: HMODULE =
-                GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
+            let hinst = GetModuleHandleW(None)
+                .map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
             let class_w = wide_null(SETTINGS_CLASS);
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(settings_wnd_proc),
                 hInstance: hinst.into(),
                 hIcon: crate::ui::icon::app_icon(hinst.into()),
-                hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut _),
                 lpszClassName: PCWSTR(class_w.as_ptr()),
                 ..Default::default()
             };
             RegisterClassExW(&wc);
+    let _ = WM_SIZE;
 
-            let title = wide_null("Диктор — Настройки");
+            let res = CanvasResources::new()?;
+            let palette = ThemePalette::for_mode(detect_windows_theme());
+            let switch_anim = [
+                if initial_config.show_live_text { 1.0 } else { 0.0 },
+                if initial_config.sound_cues { 1.0 } else { 0.0 },
+                if initial_config.autostart { 1.0 } else { 0.0 },
+                if initial_config.auto_check_updates { 1.0 } else { 0.0 },
+            ];
+
             let state = Rc::new(RefCell::new(SettingsState {
+                hwnd: HWND::default(),
+                dpi: 96,
+                palette,
+                res,
+                rt: None,
+                layout: compute_settings_layout(),
                 config: initial_config,
                 devices: list_input_devices(),
                 mic_testing: false,
+                mic_level_smooth: 0.0,
                 capturing_hotkey: false,
                 capture_held_mods: BTreeSet::new(),
                 capture_peak_mods: BTreeSet::new(),
                 capture_any_key_down: false,
                 update_status: UpdateStatus::Idle,
                 action_tx,
-                hwnd_banner: HWND::default(),
-                hwnd_hotkey_label: HWND::default(),
-                hwnd_hotkey_btn: HWND::default(),
-                hwnd_mode_combo: HWND::default(),
-                hwnd_mic_combo: HWND::default(),
-                hwnd_mic_btn: HWND::default(),
-                hwnd_mic_meter: HWND::default(),
-                hwnd_lang_combo: HWND::default(),
-                hwnd_chk_live: HWND::default(),
-                hwnd_chk_sound: HWND::default(),
-                hwnd_chk_autostart: HWND::default(),
-                hwnd_chk_auto_updates: HWND::default(),
-                hwnd_update_status: HWND::default(),
-                hwnd_update_progress: HWND::default(),
-                hwnd_update_btn: HWND::default(),
-                hwnd_release_notes_btn: HWND::default(),
-                font: HFONT::default(),
+                hovered: None,
+                pressed: None,
+                focused: None,
+                tracking_mouse: false,
+                switch_anim,
+                anim_timer_active: false,
             }));
 
+            let title = wide_null("Диктор — Настройки");
+            let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+            let ex_style = WS_EX_CONTROLPARENT;
             let raw_ptr = Rc::into_raw(state.clone());
             let hwnd = CreateWindowExW(
-                WS_EX_CONTROLPARENT,
+                ex_style,
                 PCWSTR(class_w.as_ptr()),
                 PCWSTR(title.as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                style,
                 220,
-                160,
-                500,
-                500,
+                140,
+                480,
+                580,
                 None,
                 None,
                 Some(hinst.into()),
@@ -285,7 +414,8 @@ impl SettingsWindow {
             let mut st = self.state.borrow_mut();
             st.config = config.clone();
             st.devices = list_input_devices();
-            sync_controls_from_state(&st);
+            st.switch_anim = st.switch_targets();
+            st.refresh_theme();
         }
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOW);
@@ -301,29 +431,25 @@ impl SettingsWindow {
     }
 
     pub fn set_mic_level(&self, level: f32) {
-        let st = self.state.borrow();
-        if st.mic_testing && !st.hwnd_mic_meter.0.is_null() {
-            let pos = (level.clamp(0.0, 1.0) * 100.0).round() as usize;
-            unsafe {
-                let _ = SendMessageW(st.hwnd_mic_meter, PBM_SETPOS, Some(WPARAM(pos)), None);
-            }
+        let mut st = self.state.borrow_mut();
+        if st.mic_testing {
+            st.mic_level_smooth = smooth_level(st.mic_level_smooth, level);
+            st.invalidate();
         }
     }
 
     pub fn set_mic_test_stopped(&self) {
         let mut st = self.state.borrow_mut();
         st.mic_testing = false;
-        unsafe {
-            let txt = wide_null("Проверить");
-            let _ = SetWindowTextW(st.hwnd_mic_btn, PCWSTR(txt.as_ptr()));
-            let _ = SendMessageW(st.hwnd_mic_meter, PBM_SETPOS, Some(WPARAM(0)), None);
-        }
+        st.mic_level_smooth = 0.0;
+        st.sync_anim_timer();
+        st.invalidate();
     }
 
     pub fn set_update_status(&self, status: &UpdateStatus) {
         let mut st = self.state.borrow_mut();
         st.update_status = status.clone();
-        sync_update_controls(&st);
+        st.invalidate();
     }
 
     fn stop_capture_and_test(&self) {
@@ -331,17 +457,15 @@ impl SettingsWindow {
         if st.capturing_hotkey {
             st.capturing_hotkey = false;
             Win32KeyboardHook::set_capture_channel(None);
-            reset_hotkey_labels(&st);
+            let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = None);
         }
         if st.mic_testing {
             st.mic_testing = false;
+            st.mic_level_smooth = 0.0;
             let _ = st.action_tx.send(SettingsAction::ToggleMicTest(false));
-            unsafe {
-                let txt = wide_null("Проверить");
-                let _ = SetWindowTextW(st.hwnd_mic_btn, PCWSTR(txt.as_ptr()));
-                let _ = SendMessageW(st.hwnd_mic_meter, PBM_SETPOS, Some(WPARAM(0)), None);
-            }
         }
+        st.sync_anim_timer();
+        st.invalidate();
     }
 
     /// Проверяет очередь захвата новой горячей клавиши (вызывается по тику таймера в UI-потоке).
@@ -358,7 +482,7 @@ impl SettingsWindow {
             }
             if is_down && vk == VK_ESCAPE {
                 st.capturing_hotkey = false;
-                reset_hotkey_labels(&st);
+                st.invalidate();
                 finished = true;
                 break;
             }
@@ -382,7 +506,7 @@ impl SettingsWindow {
                                 .send(SettingsAction::ConfigUpdated(st.config.clone()));
                         }
                         st.capturing_hotkey = false;
-                        reset_hotkey_labels(&st);
+                        st.invalidate();
                         finished = true;
                         break;
                     }
@@ -400,7 +524,7 @@ impl SettingsWindow {
                         .send(SettingsAction::ConfigUpdated(st.config.clone()));
                 }
                 st.capturing_hotkey = false;
-                reset_hotkey_labels(&st);
+                st.invalidate();
                 finished = true;
                 break;
             }
@@ -420,130 +544,507 @@ impl Drop for SettingsWindow {
     }
 }
 
-fn reset_hotkey_labels(st: &SettingsState) {
-    let btn_w = wide_null("Изменить...");
-    let lbl_w = wide_null(&st.config.hotkey.display_label());
+fn show_mic_popup_menu(st: &mut SettingsState) {
     unsafe {
-        let _ = SetWindowTextW(st.hwnd_hotkey_btn, PCWSTR(btn_w.as_ptr()));
-        let _ = SetWindowTextW(st.hwnd_hotkey_label, PCWSTR(lbl_w.as_ptr()));
+        let Ok(menu) = CreatePopupMenu() else {
+            return;
+        };
+        let def_w = wide_null("Системный по умолчанию");
+        let def_flag = if st.config.input_device_id.is_none() {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING | MF_UNCHECKED
+        };
+        let _ = AppendMenuW(menu, def_flag, 1, PCWSTR(def_w.as_ptr()));
+        for (idx, dev) in st.devices.iter().enumerate() {
+            let w = wide_null(&dev.name);
+            let checked = st.config.input_device_id.as_deref() == Some(dev.id.as_str());
+            let flag = if checked {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING | MF_UNCHECKED
+            };
+            let _ = AppendMenuW(menu, flag, idx + 2, PCWSTR(w.as_ptr()));
+        }
+
+        let scale = st.dpi.max(96) as f32 / 96.0;
+        let mut pt = POINT {
+            x: (st.layout.mic_selector.left * scale).round() as i32,
+            y: ((st.layout.mic_selector.bottom + 4.0) * scale).round() as i32,
+        };
+        let _ = ClientToScreen(st.hwnd, &mut pt);
+        let _ = SetForegroundWindow(st.hwnd);
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
+            pt.x,
+            pt.y,
+            Some(0),
+            st.hwnd,
+            None,
+        );
+        let _ = DestroyMenu(menu);
+
+        if cmd.0 == 1 {
+            st.config.input_device_id = None;
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.invalidate();
+        } else if cmd.0 >= 2 {
+            let idx = (cmd.0 - 2) as usize;
+            if let Some(dev) = st.devices.get(idx) {
+                st.config.input_device_id = Some(dev.id.clone());
+                let _ = st
+                    .action_tx
+                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                st.invalidate();
+            }
+        }
     }
 }
 
-fn sync_controls_from_state(st: &SettingsState) {
+fn activate_control(st: &mut SettingsState, id: ControlId) {
+    match id {
+        ControlId::HotkeyBtn => {
+            if !st.capturing_hotkey {
+                st.capturing_hotkey = true;
+                st.capture_held_mods.clear();
+                st.capture_peak_mods.clear();
+                st.capture_any_key_down = false;
+                let (tx, rx) = unbounded();
+                Win32KeyboardHook::set_capture_channel(Some(tx));
+                let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = Some(rx));
+            } else {
+                st.capturing_hotkey = false;
+                Win32KeyboardHook::set_capture_channel(None);
+                let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = None);
+            }
+            st.invalidate();
+        }
+        ControlId::ModeSeg(idx) => {
+            if let Some(&mode) = TriggerMode::all().get(idx)
+                && st.config.trigger_mode != mode
+            {
+                st.config.trigger_mode = mode;
+                let _ = st
+                    .action_tx
+                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                st.invalidate();
+            }
+        }
+        ControlId::LangSeg(idx) => {
+            if let Some(&lang) = LanguageMode::all().get(idx)
+                && st.config.language_mode != lang
+            {
+                st.config.language_mode = lang;
+                let _ = st
+                    .action_tx
+                    .send(SettingsAction::ConfigUpdated(st.config.clone()));
+                st.invalidate();
+            }
+        }
+        ControlId::MicSelector => {
+            show_mic_popup_menu(st);
+        }
+        ControlId::MicTestBtn => {
+            st.mic_testing = !st.mic_testing;
+            if !st.mic_testing {
+                st.mic_level_smooth = 0.0;
+            }
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ToggleMicTest(st.mic_testing));
+            st.sync_anim_timer();
+            st.invalidate();
+        }
+        ControlId::SwitchLive => {
+            st.config.show_live_text = !st.config.show_live_text;
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer();
+            st.invalidate();
+        }
+        ControlId::SwitchSound => {
+            st.config.sound_cues = !st.config.sound_cues;
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer();
+            st.invalidate();
+        }
+        ControlId::SwitchAutostart => {
+            st.config.autostart = !st.config.autostart;
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer();
+            st.invalidate();
+        }
+        ControlId::SwitchAutoUpdates => {
+            st.config.auto_check_updates = !st.config.auto_check_updates;
+            let _ = st
+                .action_tx
+                .send(SettingsAction::ConfigUpdated(st.config.clone()));
+            st.sync_anim_timer();
+            st.invalidate();
+        }
+        ControlId::UpdateBtn => {
+            let (_, enabled) = st.update_btn_info();
+            if enabled {
+                let act = if st.update_status.available_target().is_some() {
+                    SettingsAction::InstallUpdate
+                } else {
+                    SettingsAction::CheckUpdates
+                };
+                let _ = st.action_tx.send(act);
+            }
+        }
+        ControlId::ReleaseNotesBtn => {
+            let _ = st.action_tx.send(SettingsAction::OpenReleaseNotes);
+        }
+        ControlId::ImportBtn => {
+            let _ = st.action_tx.send(SettingsAction::OpenImport);
+        }
+        ControlId::ExitBtn => {
+            let _ = st.action_tx.send(SettingsAction::ExitRequested);
+        }
+        ControlId::MinimizeBtn => {
+            let _ = st.action_tx.send(SettingsAction::MinimizedToTray);
+        }
+    }
+}
+
+fn paint_settings(st: &mut SettingsState) {
+    if st.rt.is_none() {
+        let Ok(rt) = st.res.create_hwnd_target(st.hwnd, st.dpi as f32) else {
+            return;
+        };
+        st.rt = Some(rt);
+    }
+    let Some(rt) = st.rt.as_ref() else {
+        return;
+    };
+
+    let p = st.palette;
+    let l = st.layout;
+    let res = &st.res;
+
     unsafe {
-        let banner_text = if st.config.first_run_completed {
+        rt.BeginDraw();
+        rt.Clear(Some(&d2d_color(p.window_bg)));
+
+        // Шапка
+        if let Some(badge_bg) = brush(rt, p.accent_soft) {
+            rt.FillRoundedRectangle(&l.header_badge.rounded(9.0), &badge_bg);
+        }
+        draw_icon(
+            rt,
+            res,
+            IconKind::Wave,
+            (l.header_badge.left + l.header_badge.right) * 0.5,
+            (l.header_badge.top + l.header_badge.bottom) * 0.5,
+            16.0,
+            p.accent,
+        );
+        draw_text(rt, "Диктор", &res.fmt_title, l.header_title, p.text_primary);
+        let sub = if st.config.first_run_completed {
             format!(
-                "Диктор — автономная диктовка на русском и английском.\r\nНажмите {} в поле ввода.",
+                "Автономная диктовка • Нажмите {} в поле ввода",
                 st.config.hotkey.display_label()
             )
         } else {
             format!(
-                "Добро пожаловать в Диктор!\r\nДля диктовки зажмите {} (или коротко нажмите для режима «свободные руки»).",
+                "Зажмите {} или нажмите коротко для свободных рук",
                 st.config.hotkey.display_label()
             )
         };
-        let banner_w = wide_null(&banner_text);
-        let _ = SetWindowTextW(st.hwnd_banner, PCWSTR(banner_w.as_ptr()));
+        draw_text(rt, &sub, &res.fmt_caption, l.header_sub, p.text_secondary);
 
-        let hk_w = wide_null(&st.config.hotkey.display_label());
-        let _ = SetWindowTextW(st.hwnd_hotkey_label, PCWSTR(hk_w.as_ptr()));
+        // Карточка 1: Диктовка
+        draw_card(rt, l.card_dictation, SettingsLayoutMetrics::CARD_RADIUS, &p);
+        let sec1 = RectF::xywh(l.card_dictation.left + 12.0, l.card_dictation.top + 8.0, 200.0, 16.0);
+        draw_text(rt, "ДИКТОВКА", &res.fmt_section, sec1, p.text_secondary);
 
+        draw_text(
+            rt,
+            "Клавиша",
+            &res.fmt_body,
+            RectF::xywh(l.card_dictation.left + 12.0, l.btn_hotkey.top, 70.0, l.btn_hotkey.height()),
+            p.text_secondary,
+        );
+        let caps = hotkey_keycaps(&st.config.hotkey);
+        draw_keycaps(
+            rt,
+            res,
+            RectF::xywh(
+                l.keycaps_start_x,
+                l.keycaps_cy - 14.0,
+                (l.keycaps_max_right - l.keycaps_start_x).max(60.0),
+                28.0,
+            ),
+            &caps,
+            st.capturing_hotkey,
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_hotkey,
+            if st.capturing_hotkey { "Отмена (Esc)" } else { "Изменить…" },
+            ButtonStyle::Secondary,
+            st.hovered == Some(ControlId::HotkeyBtn),
+            st.focused == Some(ControlId::HotkeyBtn),
+            false,
+            None,
+            &p,
+        );
+
+        draw_text(
+            rt,
+            "Режим",
+            &res.fmt_body,
+            RectF::xywh(l.card_dictation.left + 12.0, l.seg_mode.top, 70.0, l.seg_mode.height()),
+            p.text_secondary,
+        );
+        let mode_labels = [
+            trigger_mode_segment_label(TriggerMode::Hybrid),
+            trigger_mode_segment_label(TriggerMode::PushToTalk),
+            trigger_mode_segment_label(TriggerMode::Toggle),
+        ];
         let mode_idx = TriggerMode::all()
             .iter()
             .position(|&m| m == st.config.trigger_mode)
             .unwrap_or(0);
-        let _ = SendMessageW(
-            st.hwnd_mode_combo,
-            CB_SETCURSEL,
-            Some(WPARAM(mode_idx)),
-            None,
+        let hovered_mode = match st.hovered {
+            Some(ControlId::ModeSeg(i)) => Some(i),
+            _ => None,
+        };
+        draw_segmented(
+            rt,
+            res,
+            l.seg_mode,
+            &mode_labels,
+            mode_idx,
+            hovered_mode,
+            matches!(st.focused, Some(ControlId::ModeSeg(_))),
+            false,
+            &p,
         );
 
-        const CB_RESETCONTENT: u32 = 0x014B;
-        let _ = SendMessageW(st.hwnd_mic_combo, CB_RESETCONTENT, None, None);
-        let def_w = wide_null("Системный по умолчанию");
-        let _ = SendMessageW(
-            st.hwnd_mic_combo,
-            CB_ADDSTRING,
-            None,
-            Some(LPARAM(def_w.as_ptr() as isize)),
+        draw_text(
+            rt,
+            "Язык",
+            &res.fmt_body,
+            RectF::xywh(l.card_dictation.left + 12.0, l.seg_lang.top, 70.0, l.seg_lang.height()),
+            p.text_secondary,
         );
-        let mut selected_mic_idx = 0usize;
-        for (i, dev) in st.devices.iter().enumerate() {
-            let name_w = wide_null(&dev.name);
-            let _ = SendMessageW(
-                st.hwnd_mic_combo,
-                CB_ADDSTRING,
-                None,
-                Some(LPARAM(name_w.as_ptr() as isize)),
-            );
-            if st.config.input_device_id.as_deref() == Some(dev.id.as_str()) {
-                selected_mic_idx = i + 1;
-            }
-        }
-        let _ = SendMessageW(
-            st.hwnd_mic_combo,
-            CB_SETCURSEL,
-            Some(WPARAM(selected_mic_idx)),
-            None,
-        );
-
+        let lang_labels = [
+            language_segment_label(LanguageMode::Auto),
+            language_segment_label(LanguageMode::Ru),
+            language_segment_label(LanguageMode::En),
+        ];
         let lang_idx = LanguageMode::all()
             .iter()
-            .position(|&l| l == st.config.language_mode)
+            .position(|&lang| lang == st.config.language_mode)
             .unwrap_or(0);
-        let _ = SendMessageW(
-            st.hwnd_lang_combo,
-            CB_SETCURSEL,
-            Some(WPARAM(lang_idx)),
-            None,
+        let hovered_lang = match st.hovered {
+            Some(ControlId::LangSeg(i)) => Some(i),
+            _ => None,
+        };
+        draw_segmented(
+            rt,
+            res,
+            l.seg_lang,
+            &lang_labels,
+            lang_idx,
+            hovered_lang,
+            matches!(st.focused, Some(ControlId::LangSeg(_))),
+            false,
+            &p,
         );
 
-        let set_chk = |hwnd: HWND, checked: bool| {
-            let v = if checked { BST_CHECKED } else { BST_UNCHECKED };
-            let _ = SendMessageW(hwnd, BM_SETCHECK, Some(WPARAM(v)), None);
+        // Карточка 2: Микрофон
+        draw_card(rt, l.card_mic, SettingsLayoutMetrics::CARD_RADIUS, &p);
+        let sec2 = RectF::xywh(l.card_mic.left + 12.0, l.card_mic.top + 8.0, 200.0, 16.0);
+        draw_text(rt, "МИКРОФОН", &res.fmt_section, sec2, p.text_secondary);
+
+        let mic_name = st.selected_mic_label();
+        draw_selector(
+            rt,
+            res,
+            l.mic_selector,
+            &mic_name,
+            st.hovered == Some(ControlId::MicSelector),
+            st.focused == Some(ControlId::MicSelector),
+            &p,
+        );
+
+        draw_text(
+            rt,
+            "Сигнал",
+            &res.fmt_body,
+            RectF::xywh(l.card_mic.left + 12.0, l.btn_mic_test.top, 58.0, l.btn_mic_test.height()),
+            p.text_secondary,
+        );
+        draw_vu_meter(rt, l.vu_meter, st.mic_level_smooth, st.mic_testing, &p);
+        draw_button(
+            rt,
+            res,
+            l.btn_mic_test,
+            if st.mic_testing { "Стоп" } else { "Проверить" },
+            if st.mic_testing {
+                ButtonStyle::Primary
+            } else {
+                ButtonStyle::Secondary
+            },
+            st.hovered == Some(ControlId::MicTestBtn),
+            st.focused == Some(ControlId::MicTestBtn),
+            false,
+            None,
+            &p,
+        );
+
+        // Карточка 3: Система и обновления
+        draw_card(rt, l.card_system, SettingsLayoutMetrics::CARD_RADIUS, &p);
+        let sec3 = RectF::xywh(l.card_system.left + 12.0, l.card_system.top + 8.0, 240.0, 16.0);
+        draw_text(rt, "СИСТЕМА И ОБНОВЛЕНИЯ", &res.fmt_section, sec3, p.text_secondary);
+
+        let switch_labels = [
+            "Живой текст на плавающей панели",
+            "Звуковой сигнал начала и конца записи",
+            "Запускать вместе с Windows",
+            "Автоматически проверять обновления",
+        ];
+        let switch_ids = [
+            ControlId::SwitchLive,
+            ControlId::SwitchSound,
+            ControlId::SwitchAutostart,
+            ControlId::SwitchAutoUpdates,
+        ];
+        for i in 0..4 {
+            let row = l.switch_rows[i];
+            let label_r = RectF {
+                left: row.left,
+                top: row.top,
+                right: l.switches[i].left - 10.0,
+                bottom: row.bottom,
+            };
+            let hovered = st.hovered == Some(switch_ids[i]);
+            let focused = st.focused == Some(switch_ids[i]);
+            draw_text(
+                rt,
+                switch_labels[i],
+                &res.fmt_body,
+                label_r,
+                p.text_primary,
+            );
+            draw_switch(rt, l.switches[i], st.switch_anim[i], hovered, focused, &p);
+        }
+
+        if let Some(div_b) = brush(rt, p.border) {
+            let div_r = RectF::xywh(
+                l.card_system.left + 12.0,
+                l.divider_y,
+                l.card_system.width() - 24.0,
+                1.0,
+            );
+            rt.FillRectangle(&div_r.to_d2d(), &div_b);
+        }
+
+        let status_txt = st.update_status.settings_status_text();
+        let status_col = match &st.update_status {
+            UpdateStatus::Available(_) => p.accent,
+            UpdateStatus::Error { .. } => p.danger,
+            _ => p.text_secondary,
         };
-        set_chk(st.hwnd_chk_live, st.config.show_live_text);
-        set_chk(st.hwnd_chk_sound, st.config.sound_cues);
-        set_chk(st.hwnd_chk_autostart, st.config.autostart);
-        set_chk(st.hwnd_chk_auto_updates, st.config.auto_check_updates);
-        sync_update_controls(st);
+        draw_text(rt, &status_txt, &res.fmt_caption, l.update_status, status_col);
+        if let Some(pct) = st.update_status.download_percent() {
+            draw_progress_bar(rt, l.update_progress, pct, &p);
+        }
+
+        let (upd_label, upd_enabled) = st.update_btn_info();
+        let upd_style = if st.update_status.available_target().is_some() {
+            ButtonStyle::Primary
+        } else {
+            ButtonStyle::Subtle
+        };
+        draw_button(
+            rt,
+            res,
+            l.btn_update,
+            &upd_label,
+            upd_style,
+            st.hovered == Some(ControlId::UpdateBtn),
+            st.focused == Some(ControlId::UpdateBtn),
+            !upd_enabled,
+            None,
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_release_notes,
+            "Что нового",
+            ButtonStyle::Subtle,
+            st.hovered == Some(ControlId::ReleaseNotesBtn),
+            st.focused == Some(ControlId::ReleaseNotesBtn),
+            false,
+            None,
+            &p,
+        );
+
+        // Футер
+        draw_button(
+            rt,
+            res,
+            l.btn_import,
+            "Распознать аудио…",
+            ButtonStyle::Secondary,
+            st.hovered == Some(ControlId::ImportBtn),
+            st.focused == Some(ControlId::ImportBtn),
+            false,
+            Some(IconKind::AudioFile),
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_exit,
+            "Выход",
+            ButtonStyle::GhostDanger,
+            st.hovered == Some(ControlId::ExitBtn),
+            st.focused == Some(ControlId::ExitBtn),
+            false,
+            None,
+            &p,
+        );
+        draw_button(
+            rt,
+            res,
+            l.btn_minimize,
+            "Свернуть",
+            ButtonStyle::Primary,
+            st.hovered == Some(ControlId::MinimizeBtn),
+            st.focused == Some(ControlId::MinimizeBtn),
+            false,
+            None,
+            &p,
+        );
+
+        let hr = rt.EndDraw(None, None);
+        if hr == Err(D2DERR_RECREATE_TARGET.into()) {
+            st.rt = None;
+        }
     }
 }
 
-fn sync_update_controls(st: &SettingsState) {
-    if st.hwnd_update_status.0.is_null() {
-        return;
-    }
-    unsafe {
-        let status_w = wide_null(&st.update_status.settings_status_text());
-        let _ = SetWindowTextW(st.hwnd_update_status, PCWSTR(status_w.as_ptr()));
-
-        if let Some(pct) = st.update_status.download_percent() {
-            let _ = ShowWindow(st.hwnd_update_progress, SW_SHOW);
-            let _ = SendMessageW(
-                st.hwnd_update_progress,
-                PBM_SETPOS,
-                Some(WPARAM(pct as usize)),
-                None,
-            );
-        } else {
-            let _ = ShowWindow(st.hwnd_update_progress, SW_HIDE);
-            let _ = SendMessageW(st.hwnd_update_progress, PBM_SETPOS, Some(WPARAM(0)), None);
-        }
-
-        let (btn_text, btn_enabled) = match &st.update_status {
-            UpdateStatus::Available(target) => (format!("Обновить до {}", target.tag), true),
-            UpdateStatus::Checking { .. } => ("Проверка…".to_string(), false),
-            UpdateStatus::Downloading { .. } => ("Загрузка…".to_string(), false),
-            UpdateStatus::WaitingForIdle(_) => ("Ожидание простоя…".to_string(), false),
-            UpdateStatus::Applying { .. } => ("Перезапуск…".to_string(), false),
-            _ => ("Проверить обновления".to_string(), true),
-        };
-        let btn_w = wide_null(&btn_text);
-        let _ = SetWindowTextW(st.hwnd_update_btn, PCWSTR(btn_w.as_ptr()));
-        let _ = EnableWindow(st.hwnd_update_btn, btn_enabled);
-    }
+fn dip_coords(lparam: LPARAM, dpi: u32) -> (f32, f32) {
+    let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
+    let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+    let scale = dpi.max(96) as f32 / 96.0;
+    (x_px / scale, y_px / scale)
 }
 
 unsafe extern "system" fn settings_wnd_proc(
@@ -560,209 +1061,208 @@ unsafe extern "system" fn settings_wnd_proc(
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
 
                 let dpi = GetDpiForWindow(hwnd).max(96);
-                let font = create_ui_font(dpi);
-                let cf = ChildFactory {
-                    parent: hwnd,
-                    hinst: cs.hInstance,
-                    font,
-                    dpi: dpi as i32,
-                };
-
                 let state_rc = Rc::from_raw(state_ptr);
                 let state_clone = state_rc.clone();
                 let _ = Rc::into_raw(state_rc);
 
                 {
                     let mut st = state_clone.borrow_mut();
-                    st.font = font;
-
-                    st.hwnd_banner = cf.label("", [18, 14, 450, 42]);
-
-                    cf.label("Горячая клавиша:", [18, 72, 150, 22]);
-                    st.hwnd_hotkey_label = cf.make(
-                        "STATIC",
-                        "Ctrl + Win",
-                        0x00001000,
-                        [175, 70, 165, 24],
-                        IDC_HOTKEY_DISPLAY,
-                    );
-                    st.hwnd_hotkey_btn = cf.make(
-                        "BUTTON",
-                        "Изменить...",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [350, 68, 120, 28],
-                        IDC_HOTKEY_CHANGE,
-                    );
-
-                    cf.label("Режим активации:", [18, 112, 150, 22]);
-                    st.hwnd_mode_combo = cf.make(
-                        "COMBOBOX",
-                        "",
-                        (CBS_DROPDOWNLIST as u32) | WS_TABSTOP.0,
-                        [175, 108, 295, 140],
-                        IDC_TRIGGER_MODE,
-                    );
-                    for mode in TriggerMode::all() {
-                        let w = wide_null(mode.label_ru());
-                        let _ = SendMessageW(
-                            st.hwnd_mode_combo,
-                            CB_ADDSTRING,
-                            None,
-                            Some(LPARAM(w.as_ptr() as isize)),
-                        );
-                    }
-
-                    cf.label("Микрофон:", [18, 152, 150, 22]);
-                    st.hwnd_mic_combo = cf.make(
-                        "COMBOBOX",
-                        "",
-                        (CBS_DROPDOWNLIST as u32) | WS_TABSTOP.0,
-                        [175, 148, 295, 180],
-                        IDC_MIC_COMBO,
-                    );
-
-                    cf.label("Проверка звука:", [18, 192, 150, 22]);
-                    let prog_cls = String::from_utf16_lossy(PROGRESS_CLASSW.as_wide());
-                    st.hwnd_mic_meter = cf.make(
-                        &prog_cls,
-                        "",
-                        WS_BORDER.0,
-                        [175, 190, 185, 22],
-                        IDC_MIC_METER,
-                    );
-                    let _ = SendMessageW(
-                        st.hwnd_mic_meter,
-                        PBM_SETRANGE32,
-                        Some(WPARAM(0)),
-                        Some(LPARAM(100)),
-                    );
-                    st.hwnd_mic_btn = cf.make(
-                        "BUTTON",
-                        "Проверить",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [368, 187, 102, 28],
-                        IDC_MIC_TEST_BTN,
-                    );
-
-                    cf.label("Язык распознавания:", [18, 232, 150, 22]);
-                    st.hwnd_lang_combo = cf.make(
-                        "COMBOBOX",
-                        "",
-                        (CBS_DROPDOWNLIST as u32) | WS_TABSTOP.0,
-                        [175, 228, 295, 160],
-                        IDC_LANG_COMBO,
-                    );
-                    for lang in LanguageMode::all() {
-                        let w = wide_null(lang.label_ru());
-                        let _ = SendMessageW(
-                            st.hwnd_lang_combo,
-                            CB_ADDSTRING,
-                            None,
-                            Some(LPARAM(w.as_ptr() as isize)),
-                        );
-                    }
-
-                    st.hwnd_chk_live = cf.make(
-                        "BUTTON",
-                        "Показывать живой текст на плавающей панели",
-                        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP.0,
-                        [18, 274, 450, 24],
-                        IDC_CHK_LIVE_TEXT,
-                    );
-                    st.hwnd_chk_sound = cf.make(
-                        "BUTTON",
-                        "Воспроизводить звуковой сигнал начала и конца записи",
-                        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP.0,
-                        [18, 306, 450, 24],
-                        IDC_CHK_SOUND,
-                    );
-                    st.hwnd_chk_autostart = cf.make(
-                        "BUTTON",
-                        "Запускать вместе с Windows",
-                        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP.0,
-                        [18, 338, 450, 24],
-                        IDC_CHK_AUTOSTART,
-                    );
-                    st.hwnd_chk_auto_updates = cf.make(
-                        "BUTTON",
-                        "Автоматически проверять обновления",
-                        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP.0,
-                        [18, 370, 450, 24],
-                        IDC_CHK_AUTO_UPDATES,
-                    );
-
-                    cf.label("Обновление:", [18, 404, 96, 22]);
-                    st.hwnd_update_status = cf.make(
-                        "STATIC",
-                        "",
-                        0x00001000,
-                        [118, 404, 352, 22],
-                        IDC_UPDATE_STATUS,
-                    );
-                    st.hwnd_update_progress = cf.make(
-                        &prog_cls,
-                        "",
-                        WS_BORDER.0,
-                        [18, 432, 452, 14],
-                        IDC_UPDATE_PROGRESS,
-                    );
-                    let _ = SendMessageW(
-                        st.hwnd_update_progress,
-                        PBM_SETRANGE32,
-                        Some(WPARAM(0)),
-                        Some(LPARAM(100)),
-                    );
-                    let _ = ShowWindow(st.hwnd_update_progress, SW_HIDE);
-                    st.hwnd_update_btn = cf.make(
-                        "BUTTON",
-                        "Проверить обновления",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [18, 452, 232, 28],
-                        IDC_BTN_UPDATE,
-                    );
-                    st.hwnd_release_notes_btn = cf.make(
-                        "BUTTON",
-                        "Что нового",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [260, 452, 210, 28],
-                        IDC_BTN_RELEASE_NOTES,
-                    );
-
-                    cf.make(
-                        "BUTTON",
-                        "Распознать аудио…",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [18, 496, 152, 32],
-                        IDC_BTN_IMPORT,
-                    );
-                    cf.make(
-                        "BUTTON",
-                        "Свернуть в трей",
-                        (BS_DEFPUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [175, 496, 150, 32],
-                        IDC_BTN_MINIMIZE,
-                    );
-                    cf.make(
-                        "BUTTON",
-                        "Выход из программы",
-                        (BS_PUSHBUTTON as u32) | WS_TABSTOP.0,
-                        [335, 496, 135, 32],
-                        IDC_BTN_EXIT,
-                    );
-
-                    sync_controls_from_state(&st);
+                    st.hwnd = hwnd;
+                    st.dpi = dpi;
+                    apply_dwm_window_theme(hwnd, &st.palette);
                     DragAcceptFiles(hwnd, true);
                 }
 
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    cf.sc(500),
-                    cf.sc(582),
-                    SWP_NOMOVE | SWP_NOZORDER,
+                let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                let (win_w, win_h) = scaled_window_size(
+                    SettingsLayoutMetrics::WIDTH,
+                    SettingsLayoutMetrics::HEIGHT,
+                    style,
+                    WS_EX_CONTROLPARENT,
+                    dpi,
                 );
+                let _ = SetWindowPos(hwnd, None, 0, 0, win_w, win_h, SWP_NOMOVE | SWP_NOZORDER);
+                LRESULT(0)
+            }
+            WM_ERASEBKGND => LRESULT(1),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let _ = BeginPaint(hwnd, &mut ps);
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    paint_settings(&mut rc.borrow_mut());
+                }
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_SIZE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let st = rc.borrow();
+                    let w = (lparam.0 & 0xFFFF) as u32;
+                    let h = ((lparam.0 >> 16) & 0xFFFF) as u32;
+                    if let Some(rt) = st.rt.as_ref()
+                        && w > 0
+                        && h > 0
+                    {
+                        let _ = rt.Resize(&D2D_SIZE_U {
+                            width: w,
+                            height: h,
+                        });
+                    }
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let new_dpi = (wparam.0 & 0xFFFF) as u32;
+                    st.dpi = new_dpi.max(96);
+                    if let Some(rt) = st.rt.as_ref() {
+                        rt.SetDpi(st.dpi as f32, st.dpi as f32);
+                    }
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_SETTINGCHANGE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    rc.borrow_mut().refresh_theme();
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    if !st.tracking_mouse {
+                        request_mouse_leave(hwnd);
+                        st.tracking_mouse = true;
+                    }
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    let next = hit_test_layout(&st.layout, x, y);
+                    if next != st.hovered {
+                        st.hovered = next;
+                        st.invalidate();
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    st.tracking_mouse = false;
+                    if st.hovered.is_some() || st.pressed.is_some() {
+                        st.hovered = None;
+                        st.pressed = None;
+                        st.invalidate();
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    st.pressed = hit_test_layout(&st.layout, x, y);
+                    st.focused = st.pressed;
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let (x, y) = dip_coords(lparam, st.dpi);
+                    let released = hit_test_layout(&st.layout, x, y);
+                    let pressed = st.pressed.take();
+                    if let (Some(p_id), Some(r_id)) = (pressed, released)
+                        && p_id == r_id
+                    {
+                        activate_control(&mut st, r_id);
+                    }
+                    st.invalidate();
+                }
+                LRESULT(0)
+            }
+            WM_KEYDOWN => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let vk = wparam.0 as u16;
+                    if vk == VK_TAB.0 {
+                        let shift = (GetKeyState(VK_SHIFT.0 as i32) & (0x8000u16 as i16)) != 0;
+                        let cur = st
+                            .focused
+                            .and_then(|f| FOCUS_ORDER.iter().position(|x| std::mem::discriminant(x) == std::mem::discriminant(&f)));
+                        let next_idx = match (cur, shift) {
+                            (None, false) => 0,
+                            (None, true) => FOCUS_ORDER.len() - 1,
+                            (Some(i), false) => (i + 1) % FOCUS_ORDER.len(),
+                            (Some(0), true) => FOCUS_ORDER.len() - 1,
+                            (Some(i), true) => i - 1,
+                        };
+                        st.focused = Some(FOCUS_ORDER[next_idx]);
+                        st.invalidate();
+                        return LRESULT(0);
+                    } else if vk == VK_SPACE.0 || vk == VK_RETURN.0 {
+                        if let Some(fid) = st.focused {
+                            activate_control(&mut st, fid);
+                            return LRESULT(0);
+                        }
+                    } else if vk == VK_LEFT.0 || vk == VK_RIGHT.0 {
+                        let delta: isize = if vk == VK_RIGHT.0 { 1 } else { -1 };
+                        match st.focused {
+                            Some(ControlId::ModeSeg(_)) => {
+                                let cur = TriggerMode::all()
+                                    .iter()
+                                    .position(|&m| m == st.config.trigger_mode)
+                                    .unwrap_or(0) as isize;
+                                let next = (cur + delta).rem_euclid(3) as usize;
+                                activate_control(&mut st, ControlId::ModeSeg(next));
+                                return LRESULT(0);
+                            }
+                            Some(ControlId::LangSeg(_)) => {
+                                let cur = LanguageMode::all()
+                                    .iter()
+                                    .position(|&l| l == st.config.language_mode)
+                                    .unwrap_or(0) as isize;
+                                let next = (cur + delta).rem_euclid(3) as usize;
+                                activate_control(&mut st, ControlId::LangSeg(next));
+                                return LRESULT(0);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_TIMER if wparam.0 == TIMER_ANIM_ID => {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
+                if let Some(rc) = ptr.as_ref() {
+                    let mut st = rc.borrow_mut();
+                    let targets = st.switch_targets();
+                    for (cur, tgt) in st.switch_anim.iter_mut().zip(targets) {
+                        *cur += (tgt - *cur) * 0.36;
+                        if (*cur - tgt).abs() < 0.01 {
+                            *cur = tgt;
+                        }
+                    }
+                    if !st.mic_testing && st.mic_level_smooth > 0.0 {
+                        st.mic_level_smooth = smooth_level(st.mic_level_smooth, 0.0);
+                        if st.mic_level_smooth < 0.005 {
+                            st.mic_level_smooth = 0.0;
+                        }
+                    }
+                    st.sync_anim_timer();
+                    st.invalidate();
+                }
                 LRESULT(0)
             }
             WM_DROPFILES => {
@@ -773,131 +1273,6 @@ unsafe extern "system" fn settings_wnd_proc(
                         .borrow()
                         .action_tx
                         .send(SettingsAction::DroppedAudio(path));
-                }
-                LRESULT(0)
-            }
-            WM_COMMAND => {
-                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<SettingsState>;
-                if ptr.is_null() {
-                    return DefWindowProcW(hwnd, msg, wparam, lparam);
-                }
-                let id = (wparam.0 & 0xFFFF) as isize;
-                let notif = ((wparam.0 >> 16) & 0xFFFF) as u32;
-
-                let mut st = (&*ptr).borrow_mut();
-                let is_checked =
-                    |h: HWND| SendMessageW(h, BM_GETCHECK, None, None).0 == BST_CHECKED as isize;
-                match (id, notif) {
-                    (IDC_HOTKEY_CHANGE, BN_CLICKED) => {
-                        if !st.capturing_hotkey {
-                            st.capturing_hotkey = true;
-                            st.capture_held_mods.clear();
-                            st.capture_peak_mods.clear();
-                            st.capture_any_key_down = false;
-                            let (tx, rx) = unbounded();
-                            Win32KeyboardHook::set_capture_channel(Some(tx));
-                            let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = Some(rx));
-                            let btn_w = wide_null("Отмена (Esc)");
-                            let lbl_w = wide_null("Нажмите клавиши...");
-                            let _ = SetWindowTextW(st.hwnd_hotkey_btn, PCWSTR(btn_w.as_ptr()));
-                            let _ = SetWindowTextW(st.hwnd_hotkey_label, PCWSTR(lbl_w.as_ptr()));
-                        } else {
-                            st.capturing_hotkey = false;
-                            Win32KeyboardHook::set_capture_channel(None);
-                            let _ = HOTKEY_CAPTURE_RX.lock().map(|mut g| *g = None);
-                            reset_hotkey_labels(&st);
-                        }
-                    }
-                    (IDC_TRIGGER_MODE, CBN_SELCHANGE) => {
-                        let idx = SendMessageW(st.hwnd_mode_combo, CB_GETCURSEL, None, None).0;
-                        if let Some(&mode) = TriggerMode::all().get(idx as usize) {
-                            st.config.trigger_mode = mode;
-                            let _ = st
-                                .action_tx
-                                .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                        }
-                    }
-                    (IDC_MIC_COMBO, CBN_SELCHANGE) => {
-                        let idx = SendMessageW(st.hwnd_mic_combo, CB_GETCURSEL, None, None).0;
-                        st.config.input_device_id = if idx <= 0 {
-                            None
-                        } else {
-                            st.devices.get((idx - 1) as usize).map(|d| d.id.clone())
-                        };
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                    }
-                    (IDC_MIC_TEST_BTN, BN_CLICKED) => {
-                        st.mic_testing = !st.mic_testing;
-                        let txt = wide_null(if st.mic_testing {
-                            "Стоп"
-                        } else {
-                            "Проверить"
-                        });
-                        let _ = SetWindowTextW(st.hwnd_mic_btn, PCWSTR(txt.as_ptr()));
-                        if !st.mic_testing {
-                            let _ =
-                                SendMessageW(st.hwnd_mic_meter, PBM_SETPOS, Some(WPARAM(0)), None);
-                        }
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ToggleMicTest(st.mic_testing));
-                    }
-                    (IDC_LANG_COMBO, CBN_SELCHANGE) => {
-                        let idx = SendMessageW(st.hwnd_lang_combo, CB_GETCURSEL, None, None).0;
-                        if let Some(&lang) = LanguageMode::all().get(idx as usize) {
-                            st.config.language_mode = lang;
-                            let _ = st
-                                .action_tx
-                                .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                        }
-                    }
-                    (IDC_CHK_LIVE_TEXT, BN_CLICKED) => {
-                        st.config.show_live_text = is_checked(st.hwnd_chk_live);
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                    }
-                    (IDC_CHK_SOUND, BN_CLICKED) => {
-                        st.config.sound_cues = is_checked(st.hwnd_chk_sound);
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                    }
-                    (IDC_CHK_AUTOSTART, BN_CLICKED) => {
-                        st.config.autostart = is_checked(st.hwnd_chk_autostart);
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                    }
-                    (IDC_CHK_AUTO_UPDATES, BN_CLICKED) => {
-                        st.config.auto_check_updates = is_checked(st.hwnd_chk_auto_updates);
-                        let _ = st
-                            .action_tx
-                            .send(SettingsAction::ConfigUpdated(st.config.clone()));
-                    }
-                    (IDC_BTN_UPDATE, BN_CLICKED) => {
-                        let act = if st.update_status.available_target().is_some() {
-                            SettingsAction::InstallUpdate
-                        } else {
-                            SettingsAction::CheckUpdates
-                        };
-                        let _ = st.action_tx.send(act);
-                    }
-                    (IDC_BTN_RELEASE_NOTES, BN_CLICKED) => {
-                        let _ = st.action_tx.send(SettingsAction::OpenReleaseNotes);
-                    }
-                    (IDC_BTN_MINIMIZE, BN_CLICKED) => {
-                        let _ = st.action_tx.send(SettingsAction::MinimizedToTray);
-                    }
-                    (IDC_BTN_EXIT, BN_CLICKED) => {
-                        let _ = st.action_tx.send(SettingsAction::ExitRequested);
-                    }
-                    (IDC_BTN_IMPORT, BN_CLICKED) => {
-                        let _ = st.action_tx.send(SettingsAction::OpenImport);
-                    }
-                    _ => {}
                 }
                 LRESULT(0)
             }
@@ -912,7 +1287,7 @@ unsafe extern "system" fn settings_wnd_proc(
                     let _ = HOTKEY_CAPTURE_RX
                         .lock()
                         .map(|mut receiver| *receiver = None);
-                    reset_hotkey_labels(&state);
+                    state.invalidate();
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
@@ -929,9 +1304,8 @@ unsafe extern "system" fn settings_wnd_proc(
                 if !ptr.is_null() {
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                     let rc = Rc::from_raw(ptr);
-                    let font = rc.borrow().font;
-                    if !font.0.is_null() {
-                        let _ = DeleteObject(font.into());
+                    if rc.borrow().anim_timer_active {
+                        let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
                     }
                     drop(rc);
                 }
@@ -939,5 +1313,37 @@ unsafe extern "system" fn settings_wnd_proc(
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_layout_fits_compact_bounds_and_hit_tests_cleanly() {
+        let l = compute_settings_layout();
+        assert!(l.card_system.bottom < SettingsLayoutMetrics::HEIGHT);
+        assert!(l.btn_minimize.bottom <= SettingsLayoutMetrics::HEIGHT - 10.0);
+        assert!(l.card_dictation.bottom < l.card_mic.top);
+        assert!(l.card_mic.bottom < l.card_system.top);
+        assert!(l.card_system.bottom < l.btn_minimize.top);
+
+        let hk_cx = (l.btn_hotkey.left + l.btn_hotkey.right) * 0.5;
+        let hk_cy = (l.btn_hotkey.top + l.btn_hotkey.bottom) * 0.5;
+        assert_eq!(hit_test_layout(&l, hk_cx, hk_cy), Some(ControlId::HotkeyBtn));
+
+        let mode_segs = segmented_rects(l.seg_mode, 3);
+        assert_eq!(
+            hit_test_layout(&l, (mode_segs[1].left + mode_segs[1].right) * 0.5, (mode_segs[1].top + mode_segs[1].bottom) * 0.5),
+            Some(ControlId::ModeSeg(1))
+        );
+
+        let sw_row = l.switch_rows[2];
+        assert_eq!(
+            hit_test_layout(&l, sw_row.left + 10.0, (sw_row.top + sw_row.bottom) * 0.5),
+            Some(ControlId::SwitchAutostart)
+        );
+        assert_eq!(hit_test_layout(&l, 1.0, 1.0), None);
     }
 }

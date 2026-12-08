@@ -30,7 +30,7 @@
 
 **Dictor** is a **Rust-based** (`100% native Rust + Win32/Direct2D/WASAPI` on Windows and `AppKit/CGEvent/CoreAudio` on macOS), single-binary offline speech-to-text & audio transcription app for **Windows 10/11 x64** and **macOS (Apple Silicon)**, powered by **[tinyasr](https://github.com/dkaraush/tinyasr)** (**Zipformer2 `en-ru-uk`**, 63M params, `int4`) and **Silero VAD**.
 
-- **One-click download**: [Windows x64 (`dictor.exe`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · [macOS Apple Silicon (`Dictor-macos-arm64.dmg`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) · [macOS ZIP](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip) · [All release assets](https://github.com/sefga/dictor-tinyasr/releases/latest)
+- **One-click download**: [Windows x64 (`dictor.exe`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · [macOS Apple Silicon (`Dictor-macos-arm64.dmg`)](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) · [macOS ZIP](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip) · [All release assets](https://github.com/sefga/dictor-tinyasr/releases/latest) *(on macOS 15+, ad-hoc release builds require either **System Settings → Privacy & Security → Open Anyway** or `xattr -dr com.apple.quarantine /Applications/Dictor.app` on first launch — see `Как открыть на Mac.txt` inside the `.dmg`)*
 - **Zero dependencies**: single portable ~37 MiB `dictor.exe` on Windows (static CRT `+crt-static`, no `VCRUNTIME140.dll`) and self-contained `Dictor.app` on macOS (system frameworks only; no Python, no Electron, no GPU/CUDA required).
 - **Built for weak / low-end CPUs**: reserves at least 1 CPU core for OS/audio (`threads = (cores - 1).clamp(1, 4)`), automatically enables `low_cpu` mode on `<= 4` logical cores while preserving full `beam = 4` finalization, defaults to `Auto (RU + EN)` for lower decoder load, and uses high-priority audio capture (`MMCSS "Audio"` on Windows, lock-free packet pooling across platforms) to survive `Xrun` bursts without losing speech.
 - **Data-safe & offline**: incremental WAV checkpointing + crash recovery, 15-minute hands-free cap, multi-format clipboard snapshot/restore (preserves screenshots/files/HTML/RTF), and pure-Rust offline file transcription via `Symphonia` (`MP3`, `Opus`, `M4A`, `WAV`, `FLAC`, `AAC`, `OGG`, `AIFF`, `CAF`, `MP4`, `WebM`, `MKV`).
@@ -46,7 +46,13 @@
 
 **Запуск после скачивания:**
 - **Windows:** установка не требуется — скачайте `dictor.exe` и запустите (данные и настройки хранятся в `%APPDATA%\TinyASR Desktop`).
-- **macOS:** откройте `.dmg` и перетащите `Dictor.app` в `/Applications`; так как релизный бандл подписан локальной ad-hoc подписью без Apple Developer нотаризации, при первом запуске откройте приложение через **ПКМ → «Открыть»** (или выполните `xattr -cr /Applications/Dictor.app`), затем выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). Данные хранятся в `~/Library/Application Support/TinyASR Desktop`.
+- **macOS:** откройте `.dmg` и перетащите `Dictor.app` в папку **Программы** (`/Applications`). Релизный бандл распространяется бесплатно с `ad-hoc` подписью без платной нотаризации Apple, поэтому при скачивании через браузер Gatekeeper в первый раз блокирует запуск *(в macOS 15 Sequoia и новее прежний обход «ПКМ → Открыть» убран)*. Откройте приложение одним из двух способов (памятка также лежит прямо внутри `.dmg` в файле `Как открыть на Mac.txt`):
+  1. **Через Системные настройки (без Терминала):** попробуйте открыть `Dictor.app` из «Программ» → нажмите **«Готово» / «ОК»** → перейдите в **Системные настройки → Конфиденциальность и безопасность** → пролистайте вниз и нажмите **«Всё равно открыть»**.
+  2. **Через Терминал (1 команда):** откройте **Терминал** и снимите карантинную метку браузера:
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/Dictor.app
+     ```
+  После запуска выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). Данные хранятся в `~/Library/Application Support/TinyASR Desktop`.
 
 Настроек и баз рядом с бинарником не создаётся. В каталоге данных приложения хранятся пользовательские настройки, история последних 10 фраз, резервные WAV-записи и технический лог (строго без текста речи).
 

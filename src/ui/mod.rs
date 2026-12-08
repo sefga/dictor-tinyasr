@@ -1,4 +1,5 @@
 pub mod icon;
+pub mod theme;
 
 #[cfg(target_os = "macos")]
 pub mod macos;

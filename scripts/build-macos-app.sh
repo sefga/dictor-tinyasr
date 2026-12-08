@@ -169,6 +169,7 @@ if [ "$PACKAGE_APP" -eq 1 ]; then
   mkdir -p "$DMG_STAGE"
   ditto "$APP_DIR" "$DMG_STAGE/Dictor.app"
   ln -s /Applications "$DMG_STAGE/Applications"
+  cp "$ROOT_DIR/assets/macos/README-MACOS.txt" "$DMG_STAGE/Как открыть на Mac.txt"
   for attempt in 1 2 3; do
     if hdiutil create -volname "Dictor" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"; then
       break

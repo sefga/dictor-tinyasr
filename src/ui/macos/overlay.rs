@@ -12,6 +12,8 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDictionary, NSObjectProtocol, NSRect, NSString};
 
+use crate::ui::theme::OverlayWaveState;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverlayPhase {
     Hidden,
@@ -44,14 +46,14 @@ impl Default for OverlayModel {
 #[derive(Clone)]
 struct OverlayRenderState {
     model: OverlayModel,
-    bar_history: [f32; 7],
+    wave: OverlayWaveState,
 }
 
 impl Default for OverlayRenderState {
     fn default() -> Self {
         Self {
             model: OverlayModel::default(),
-            bar_history: [0.12; 7],
+            wave: OverlayWaveState::default(),
         }
     }
 }
@@ -105,23 +107,26 @@ define_class!(
             let pill = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(pill_rect, radius, radius);
             bg_color.setFill();
             pill.fill();
+
+            let inner_rect = CGRect::new(CGPoint::new(2.7, 2.7), CGSize::new(w - 5.4, h - 5.4));
+            let inner_r = (radius - 1.2).max(4.0);
+            let inner_pill =
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(inner_rect, inner_r, inner_r);
+            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.08).setStroke();
+            inner_pill.setLineWidth(1.0);
+            inner_pill.stroke();
+
             border_color.setStroke();
             pill.setLineWidth(1.3);
             pill.stroke();
 
-            // Волна микрофона слева (7 вертикальных столбиков)
+            // Плавная волна микрофона слева (7 вертикальных столбиков)
             let wave_x0: CGFloat = 20.0;
             let wave_cy: CGFloat = h / 2.0;
             let max_bar_h: CGFloat = h - 24.0;
             bar_color.setFill();
-            for (idx, &lvl) in st.bar_history.iter().enumerate() {
-                let weight = match idx {
-                    3 => 1.0,
-                    2 | 4 => 0.82,
-                    1 | 5 => 0.62,
-                    _ => 0.45,
-                };
-                let bh = (6.0 + max_bar_h * (lvl as CGFloat) * weight).clamp(5.0, max_bar_h);
+            for (idx, &lvl) in st.wave.bars.iter().enumerate() {
+                let bh = (5.0 + max_bar_h * (lvl as CGFloat)).clamp(5.0, max_bar_h);
                 let bx = wave_x0 + (idx as CGFloat) * 7.0;
                 let bar_rect = CGRect::new(CGPoint::new(bx, wave_cy - bh / 2.0), CGSize::new(4.0, bh));
                 let bar = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar_rect, 2.0, 2.0);
@@ -170,8 +175,8 @@ define_class!(
             let ns_text = NSString::from_str(&display);
             let text_y = if display.chars().count() > 48 { 14.0 } else { (h - 20.0) / 2.0 };
             let text_rect = CGRect::new(
-                CGPoint::new(82.0, text_y),
-                CGSize::new((w - 100.0).max(40.0), h - text_y - 8.0),
+                CGPoint::new(84.0, text_y),
+                CGSize::new((w - 104.0).max(40.0), h - text_y - 8.0),
             );
             unsafe {
                 ns_text.drawInRect_withAttributes(text_rect, Some(&attrs));
@@ -192,7 +197,6 @@ pub struct OverlayWindow {
     panel: Retained<NSPanel>,
     view: Retained<OverlayPillView>,
     state: Rc<RefCell<OverlayRenderState>>,
-    tick: usize,
     mtm: MainThreadMarker,
 }
 
@@ -231,19 +235,15 @@ impl OverlayWindow {
             panel,
             view,
             state,
-            tick: 0,
             mtm,
         })
     }
 
     pub fn update(&mut self, model: OverlayModel) {
-        self.tick = self.tick.wrapping_add(1);
         let phase_hidden = model.phase == OverlayPhase::Hidden;
         {
             let mut st = self.state.borrow_mut();
-            st.bar_history.rotate_left(1);
-            let jitter = ((self.tick % 3) as f32) * 0.06;
-            st.bar_history[6] = (model.level_rms + jitter).clamp(0.10, 1.0);
+            st.wave.step(model.level_rms);
             st.model = model;
         }
 
@@ -261,6 +261,7 @@ impl OverlayWindow {
             st.model.phase = OverlayPhase::Hidden;
             st.model.live_text.clear();
             st.model.level_rms = 0.0;
+            st.wave.reset();
         }
         self.panel.orderOut(None);
     }

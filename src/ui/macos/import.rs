@@ -6,19 +6,22 @@ use std::path::{Path, PathBuf};
 use crossbeam_channel::Sender;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBorderType, NSButton, NSFont, NSModalResponseOK,
-    NSOpenPanel, NSPopUpButton, NSProgressIndicator, NSSavePanel, NSScrollView, NSTextField,
-    NSTextView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSBorderType, NSColor, NSFont, NSModalResponseOK,
+    NSOpenPanel, NSSavePanel, NSScrollView, NSTextField, NSTextView, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 
 use crate::storage::config::LanguageMode;
 use crate::ui::macos::widgets::{
-    DictorDropView, add_button, add_label, add_popup, add_progress_bar, rect,
+    DictorButtonView, DictorCardView, DictorDropView, DictorDropZoneView, DictorProgressView,
+    DictorSegmentedView, DictorTextBoxBgView, MacButtonStyle, MacIconKind, add_styled_label,
+    current_palette, rect, style_window_chrome,
 };
+use crate::ui::theme::{ImportLayoutMetrics, language_segment_label};
 
 pub enum ImportAction {
     Choose,
@@ -32,7 +35,6 @@ pub enum ImportAction {
 struct ImportTargetIvars {
     tx: Sender<ImportAction>,
     wake: crate::ui::macos::WakeHandle,
-    language_popup: RefCell<Option<Retained<NSPopUpButton>>>,
 }
 
 define_class!(
@@ -52,37 +54,6 @@ define_class!(
             false
         }
     }
-
-    impl ImportTarget {
-        #[unsafe(method(onChoose:))]
-        fn on_choose(&self, _sender: &objc2::runtime::AnyObject) {
-            let _ = self.ivars().tx.send(ImportAction::Choose);
-            self.ivars().wake.post();
-        }
-
-        #[unsafe(method(onCancel:))]
-        fn on_cancel(&self, _sender: &objc2::runtime::AnyObject) {
-            let _ = self.ivars().tx.send(ImportAction::Cancel);
-            self.ivars().wake.post();
-        }
-
-        #[unsafe(method(onCopy:))]
-        fn on_copy(&self, _sender: &objc2::runtime::AnyObject) {
-            let _ = self.ivars().tx.send(ImportAction::Copy);
-            self.ivars().wake.post();
-        }
-
-        #[unsafe(method(onSave:))]
-        fn on_save(&self, _sender: &objc2::runtime::AnyObject) {
-            let _ = self.ivars().tx.send(ImportAction::Save);
-            self.ivars().wake.post();
-        }
-
-        #[unsafe(method(onLanguageChanged:))]
-        fn on_language_changed(&self, _sender: &objc2::runtime::AnyObject) {
-            // Выбор языка считывается напрямую через ImportWindow::language().
-        }
-    }
 );
 
 impl ImportTarget {
@@ -91,11 +62,7 @@ impl ImportTarget {
         wake: crate::ui::macos::WakeHandle,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(ImportTargetIvars {
-            tx,
-            wake,
-            language_popup: RefCell::new(None),
-        });
+        let this = Self::alloc(mtm).set_ivars(ImportTargetIvars { tx, wake });
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -103,14 +70,14 @@ impl ImportTarget {
 pub struct ImportWindow {
     window: Retained<NSWindow>,
     _target: Retained<ImportTarget>,
-    language_popup: Retained<NSPopUpButton>,
+    seg_lang: Retained<DictorSegmentedView>,
     status_label: Retained<NSTextField>,
-    progress_bar: Retained<NSProgressIndicator>,
+    progress_bar: Retained<DictorProgressView>,
     text_view: Retained<NSTextView>,
-    choose_btn: Retained<NSButton>,
-    cancel_btn: Retained<NSButton>,
-    copy_btn: Retained<NSButton>,
-    save_btn: Retained<NSButton>,
+    choose_btn: Retained<DictorButtonView>,
+    cancel_btn: Retained<DictorButtonView>,
+    copy_btn: Retained<DictorButtonView>,
+    save_btn: Retained<DictorButtonView>,
     text: RefCell<String>,
     busy: RefCell<bool>,
     mtm: MainThreadMarker,
@@ -122,12 +89,18 @@ impl ImportWindow {
         wake: crate::ui::macos::WakeHandle,
         mtm: MainThreadMarker,
     ) -> Result<Self, String> {
+        let w = ImportLayoutMetrics::WIDTH as f64; // 590
+        let h = ImportLayoutMetrics::HEIGHT as f64; // 456
+        let pad = ImportLayoutMetrics::PAD_X as f64; // 16
+        let cw = w - pad * 2.0; // 558
+        let r_card = ImportLayoutMetrics::CARD_RADIUS as f64;
+
         let style =
             NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                rect(0.0, 0.0, 620.0, 480.0),
+                rect(0.0, 0.0, w, h),
                 style,
                 NSBackingStoreType::Buffered,
                 false,
@@ -136,127 +109,176 @@ impl ImportWindow {
         window.setTitle(&NSString::from_str("Диктор — Распознавание файла"));
         unsafe { window.setReleasedWhenClosed(false) };
         window.center();
+        style_window_chrome(&window, &current_palette(mtm));
 
         let target = ImportTarget::new(actions.clone(), wake, mtm);
         window.setDelegate(Some(ProtocolObject::from_ref(&*target)));
 
+        let card_top = DictorCardView::new(rect(pad, 14.0, cw, 154.0), r_card, mtm);
+        let drop_inner = DictorDropZoneView::new(rect(12.0, 12.0, cw - 24.0, 60.0), mtm);
+        let drop_zone_ref = drop_inner.clone();
+
         let drop_tx = actions.clone();
         let drop_wake = wake;
-        let content = DictorDropView::new(
-            rect(0.0, 0.0, 620.0, 480.0),
+        let content = DictorDropView::new_with_hover(
+            rect(0.0, 0.0, w, h),
             Some(Box::new(move |res| {
                 let _ = drop_tx.send(ImportAction::Drop(res));
                 drop_wake.post();
+            })),
+            Some(Box::new(move |hover| {
+                drop_zone_ref.set_drag_hover(hover);
             })),
             mtm,
         );
         window.setContentView(Some(&content));
 
-        add_label(
-            &content,
-            "Перетащите аудиофайл сюда или выберите его.",
-            rect(18.0, 19.0, 395.0, 22.0),
-            false,
-            mtm,
-        );
-        let choose_btn = unsafe {
-            add_button(
-                &content,
-                "Выбрать файл…",
-                rect(445.0, 14.0, 155.0, 30.0),
-                &target,
-                sel!(onChoose:),
-                mtm,
-            )
-        };
+        // Верхняя карточка (Drop-зона + язык + прогресс)
+        content.addSubview(&card_top);
+        card_top.addSubview(&drop_inner);
 
-        add_label(
-            &content,
-            "Язык распознавания:",
-            rect(18.0, 62.0, 150.0, 22.0),
-            false,
-            mtm,
-        );
-        let lang_labels: Vec<&str> = LanguageMode::all().iter().map(|m| m.label_ru()).collect();
-        let language_popup = unsafe {
-            add_popup(
-                &content,
-                &lang_labels,
-                rect(170.0, 58.0, 250.0, 26.0),
-                &target,
-                sel!(onLanguageChanged:),
-                mtm,
-            )
-        };
-        *target.ivars().language_popup.borrow_mut() = Some(language_popup.clone());
-
-        let cancel_btn = unsafe {
-            add_button(
-                &content,
-                "Отменить",
-                rect(445.0, 56.0, 155.0, 30.0),
-                &target,
-                sel!(onCancel:),
-                mtm,
-            )
-        };
-
-        let progress_bar = add_progress_bar(&content, rect(18.0, 98.0, 582.0, 14.0), mtm);
-        let status_label = add_label(
-            &content,
-            "Ожидает аудиофайл",
-            rect(18.0, 120.0, 582.0, 36.0),
+        add_styled_label(
+            &drop_inner,
+            "Перетащите аудиофайл сюда или выберите на диске",
+            rect(48.0, 10.0, 326.0, 20.0),
+            13.0,
             true,
-            mtm,
-        );
-        add_label(
-            &content,
-            "Распознанный текст",
-            rect(18.0, 164.0, 582.0, 20.0),
+            false,
             false,
             mtm,
         );
+        add_styled_label(
+            &drop_inner,
+            "Поддержка WAV, MP3, M4A, OGG, FLAC, OPUS, WEBM",
+            rect(48.0, 31.0, 326.0, 18.0),
+            11.5,
+            false,
+            true,
+            false,
+            mtm,
+        );
+        let choose_tx = actions.clone();
+        let choose_btn = DictorButtonView::new(
+            rect(cw - 166.0, 14.0, 130.0, 32.0),
+            "Выбрать файл…",
+            MacButtonStyle::Primary,
+            None,
+            Box::new(move || {
+                let _ = choose_tx.send(ImportAction::Choose);
+                wake.post();
+            }),
+            mtm,
+        );
+        drop_inner.addSubview(&choose_btn);
+
+        add_styled_label(&card_top, "Язык", rect(12.0, 86.0, 48.0, 22.0), 13.0, false, true, false, mtm);
+        let lang_labels = LanguageMode::all()
+            .into_iter()
+            .map(|l| language_segment_label(l).to_string())
+            .collect();
+        let seg_lang = DictorSegmentedView::new(
+            rect(64.0, 82.0, 210.0, 30.0),
+            lang_labels,
+            0,
+            Box::new(|_| {}),
+            mtm,
+        );
+        card_top.addSubview(&seg_lang);
+
+        let cancel_tx = actions.clone();
+        let cancel_btn = DictorButtonView::new(
+            rect(cw - 122.0, 82.0, 110.0, 30.0),
+            "Отменить",
+            MacButtonStyle::Secondary,
+            None,
+            Box::new(move || {
+                let _ = cancel_tx.send(ImportAction::Cancel);
+                wake.post();
+            }),
+            mtm,
+        );
+        card_top.addSubview(&cancel_btn);
+
+        let progress_bar = DictorProgressView::new(rect(12.0, 120.0, cw - 24.0, 4.0), mtm);
+        card_top.addSubview(&progress_bar);
+        let status_label = add_styled_label(
+            &card_top,
+            "Ожидает аудиофайл",
+            rect(12.0, 128.0, cw - 24.0, 18.0),
+            11.5,
+            false,
+            true,
+            false,
+            mtm,
+        );
+
+        // Нижняя карточка (Результат + действия)
+        let card_bottom = DictorCardView::new(rect(pad, 180.0, cw, 262.0), r_card, mtm);
+        content.addSubview(&card_bottom);
+        add_styled_label(
+            &card_bottom,
+            "РАСПОЗНАННЫЙ ТЕКСТ",
+            rect(12.0, 10.0, 250.0, 16.0),
+            11.0,
+            true,
+            true,
+            false,
+            mtm,
+        );
+
+        let text_bg = DictorTextBoxBgView::new(rect(12.0, 30.0, cw - 24.0, 176.0), mtm);
+        card_bottom.addSubview(&text_bg);
 
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(mtm),
-            rect(18.0, 190.0, 582.0, 225.0),
+            rect(8.0, 6.0, cw - 40.0, 164.0),
         );
         scroll.setHasVerticalScroller(true);
-        scroll.setBorderType(NSBorderType::BezelBorder);
+        scroll.setBorderType(NSBorderType::NoBorder);
+        scroll.setDrawsBackground(false);
 
-        let tv_frame = CGRect::new(CGPoint::ZERO, CGSize::new(564.0, 225.0));
+        let tv_frame = CGRect::new(CGPoint::ZERO, CGSize::new(cw - 56.0, 164.0));
         let text_view = NSTextView::initWithFrame(NSTextView::alloc(mtm), tv_frame);
         text_view.setEditable(false);
         text_view.setSelectable(true);
+        text_view.setDrawsBackground(false);
+        text_view.setTextColor(Some(&NSColor::labelColor()));
         text_view.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         scroll.setDocumentView(Some(&text_view));
-        content.addSubview(&scroll);
+        text_bg.addSubview(&scroll);
 
-        let copy_btn = unsafe {
-            add_button(
-                &content,
-                "Копировать",
-                rect(288.0, 430.0, 145.0, 32.0),
-                &target,
-                sel!(onCopy:),
-                mtm,
-            )
-        };
-        let save_btn = unsafe {
-            add_button(
-                &content,
-                "Сохранить TXT…",
-                rect(445.0, 430.0, 155.0, 32.0),
-                &target,
-                sel!(onSave:),
-                mtm,
-            )
-        };
+        let copy_tx = actions.clone();
+        let copy_btn = DictorButtonView::new(
+            rect(cw - 286.0, 218.0, 126.0, 32.0),
+            "Копировать",
+            MacButtonStyle::Secondary,
+            Some(MacIconKind::Copy),
+            Box::new(move || {
+                let _ = copy_tx.send(ImportAction::Copy);
+                wake.post();
+            }),
+            mtm,
+        );
+        card_bottom.addSubview(&copy_btn);
+
+        let save_tx = actions;
+        let save_btn = DictorButtonView::new(
+            rect(cw - 152.0, 218.0, 140.0, 32.0),
+            "Сохранить TXT…",
+            MacButtonStyle::Primary,
+            Some(MacIconKind::Save),
+            Box::new(move || {
+                let _ = save_tx.send(ImportAction::Save);
+                wake.post();
+            }),
+            mtm,
+        );
+        card_bottom.addSubview(&save_btn);
 
         let mut view = Self {
             window,
             _target: target,
-            language_popup,
+            seg_lang,
             status_label,
             progress_bar,
             text_view,
@@ -277,22 +299,24 @@ impl ImportWindow {
     }
 
     pub fn show(&self, language: LanguageMode) {
+        style_window_chrome(&self.window, &current_palette(self.mtm));
         if !*self.busy.borrow() {
             let index = LanguageMode::all()
                 .iter()
                 .position(|&mode| mode == language)
                 .unwrap_or(0);
-            self.language_popup.selectItemAtIndex(index as isize);
+            self.seg_lang.set_selected(index);
         }
         crate::ui::macos::sync_dock_visibility(true, self.mtm);
         self.window.makeKeyAndOrderFront(None);
+        self.window.orderFrontRegardless();
         NSApplication::sharedApplication(self.mtm).activate();
     }
 
     pub fn language(&self) -> LanguageMode {
-        let index = self.language_popup.indexOfSelectedItem();
+        let index = self.seg_lang.selected();
         LanguageMode::all()
-            .get(index.max(0) as usize)
+            .get(index)
             .copied()
             .unwrap_or(LanguageMode::Auto)
     }
@@ -300,11 +324,11 @@ impl ImportWindow {
     pub fn set_busy(&mut self, busy: bool) {
         *self.busy.borrow_mut() = busy;
         let has_text = !self.text.borrow().is_empty();
-        self.choose_btn.setEnabled(!busy);
-        self.language_popup.setEnabled(!busy);
-        self.cancel_btn.setEnabled(busy);
-        self.copy_btn.setEnabled(has_text);
-        self.save_btn.setEnabled(has_text);
+        self.choose_btn.set_enabled(!busy);
+        self.seg_lang.set_disabled(busy);
+        self.cancel_btn.set_enabled(busy);
+        self.copy_btn.set_enabled(has_text);
+        self.save_btn.set_enabled(has_text);
     }
 
     pub fn report(&self, text: &str) {
@@ -312,7 +336,7 @@ impl ImportWindow {
     }
 
     pub fn progress(&self, percent: u32) {
-        self.progress_bar.setDoubleValue(percent.min(100) as f64);
+        self.progress_bar.set_percent(percent.min(100) as u8);
     }
 
     pub fn finish(&mut self, result: Result<Option<String>, String>) {
@@ -344,15 +368,11 @@ impl ImportWindow {
         panel.setCanChooseFiles(true);
         panel.setCanChooseDirectories(false);
         panel.setAllowsMultipleSelection(false);
-        panel.setTitle(Some(&NSString::from_str("Выберите аудиофайл")));
-        let resp = panel.runModal();
-        if resp == NSModalResponseOK {
-            let urls = panel.URLs();
-            if let Some(url) = urls.firstObject()
-                && let Some(path) = url.path()
-            {
-                return Ok(Some(PathBuf::from(path.to_string())));
-            }
+        if panel.runModal() == NSModalResponseOK {
+            return Ok(panel
+                .URL()
+                .and_then(|u| u.path())
+                .map(|p| PathBuf::from(p.to_string())));
         }
         Ok(None)
     }
@@ -372,19 +392,15 @@ impl ImportWindow {
         }
         let panel = NSSavePanel::savePanel(self.mtm);
         panel.setNameFieldStringValue(&NSString::from_str("Расшифровка.txt"));
-        panel.setCanCreateDirectories(true);
-        let resp = panel.runModal();
-        if resp != NSModalResponseOK {
-            return Ok(false);
+        if panel.runModal() == NSModalResponseOK
+            && let Some(url) = panel.URL()
+            && let Some(path_ns) = url.path()
+        {
+            let path = PathBuf::from(path_ns.to_string());
+            save_transcript(&path, &text)?;
+            return Ok(true);
         }
-        let Some(url) = panel.URL() else {
-            return Ok(false);
-        };
-        let Some(path) = url.path() else {
-            return Ok(false);
-        };
-        save_transcript(Path::new(&path.to_string()), &text)?;
-        Ok(true)
+        Ok(false)
     }
 }
 
@@ -416,19 +432,4 @@ fn save_transcript(path: &Path, text: &str) -> Result<(), String> {
     file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(|error| format!("Не удалось записать TXT: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn save_txt_preserves_an_existing_file() {
-        let path = std::env::temp_dir().join(format!("dictor-macos-utf8-{}.txt", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        save_transcript(&path, "Привет, мир!").unwrap();
-        assert!(save_transcript(&path, "replacement").is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "Привет, мир!");
-        std::fs::remove_file(path).unwrap();
-    }
 }

@@ -1,67 +1,23 @@
 {
-  "active": false,
-  "taskScope": "Кроссплатформенный механизм обновления в один клик (Windows dictor.exe и macOS Dictor.app) без установки",
-  "phase": "DONE",
-  "featureDir": "specs/006-one-click-updater",
+  "active": true,
+  "taskScope": "Доработка интерфейса macOS для полного визуального единства с Windows, живой смены темы, корректного открытия и подтверждённой сборки на macos-15",
+  "phase": "IMPLEMENTING",
+  "featureDir": "specs/008-macos-ui-parity",
   "allowedFiles": [
-    "Cargo.toml",
-    "src/lib.rs",
-    "src/main.rs",
-    "src/update/mod.rs",
-    "src/update/transport.rs",
-    "src/update/apply.rs",
-    "src/storage/config.rs",
-    "src/app/coordinator.rs",
-    "src/ui/icon.rs",
-    "src/ui/windows/tray.rs",
-    "src/ui/windows/settings.rs",
-    "src/ui/macos/tray.rs",
+    "src/ui/macos/widgets.rs",
     "src/ui/macos/settings.rs",
-    "tests/update_smoke.rs",
-    "specs/006-one-click-updater/**",
-    ".specify/memory/constitution.md",
-    ".specify/feature.json",
+    "src/ui/macos/import.rs",
+    "src/ui/macos/overlay.rs",
+    "specs/008-macos-ui-parity/**",
     ".specify/state.json"
   ],
   "verificationRequired": [
     "cargo check --all-targets --locked --offline",
     "cargo clippy --no-deps --all-targets --locked --offline -- -D warnings",
     "cargo test --release --locked --offline",
-    "cargo build --release --locked --offline",
-    "cargo check --target x86_64-apple-darwin --locked --offline"
+    "gh run watch (ci.yml macos-15 & windows)"
   ],
-  "verificationEvidence": {
-    "cargoCheckAllTargets": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "0 errors, 0 warnings in tinyasr-desktop"
-    },
-    "cargoClippyStrict": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "cargo clippy --no-deps --all-targets --locked --offline -- -D warnings passed cleanly"
-    },
-    "cargoTestRelease": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "43 unit tests passed + 3 asr_smoke passed (2 fixture-dependent ignored) + 4 update_smoke passed (1 network-dependent ignored; separately verified live_github_winhttp_check_and_checksums_smoke PASS in 4.05s)"
-    },
-    "cargoBuildRelease": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "target/release/dictor.exe built (39042048 bytes vs dist/dictor.exe 38860800 bytes, +177.0 KiB <= 256 KiB; Cargo.lock unchanged)"
-    },
-    "dumpbinDependents": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "Only Windows system DLLs including winhttp.dll and bcrypt.dll; +crt-static preserved"
-    },
-    "cargoCheckMacosTarget": {
-      "status": "PASS",
-      "exitCode": 0,
-      "summary": "Verified in GitHub Actions macOS Apple Silicon (macos-15, run 48013234716): Check, Clippy (-D warnings), Test release, Dictor.app packaging, lipo arm64, and otool -L passed"
-    }
-  },
-  "tasksCompleted": 24,
-  "tasksTotal": 24
+  "verificationEvidence": {},
+  "tasksCompleted": 0,
+  "tasksTotal": 10
 }
