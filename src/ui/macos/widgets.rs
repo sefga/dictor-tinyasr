@@ -1315,7 +1315,7 @@ pub fn add_styled_label(
     } else {
         unsafe { NSFontWeightRegular }
     };
-    let font = unsafe { NSFont::systemFontOfSize_weight(size, weight) };
+    let font = NSFont::systemFontOfSize_weight(size, weight);
     field.setFont(Some(&font));
     if secondary {
         field.setTextColor(Some(&NSColor::secondaryLabelColor()));

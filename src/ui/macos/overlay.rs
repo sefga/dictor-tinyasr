@@ -43,19 +43,10 @@ impl Default for OverlayModel {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct OverlayRenderState {
     model: OverlayModel,
     wave: OverlayWaveState,
-}
-
-impl Default for OverlayRenderState {
-    fn default() -> Self {
-        Self {
-            model: OverlayModel::default(),
-            wave: OverlayWaveState::default(),
-        }
-    }
 }
 
 struct PillViewIvars {
