@@ -1,6 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::process::Child;
 #[cfg(target_os = "macos")]
 use std::process::Command;
@@ -354,7 +355,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if out.status.success() {
             return Ok(());
         }
-        return Err("ditto не смог скопировать Dictor.app".into());
+        Err("ditto не смог скопировать Dictor.app".into())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -490,6 +491,7 @@ fn wait_for_pid_exit(pid: u32, timeout: Duration) {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn check_child_quick_health(child: &mut Child) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_millis(350);
     while Instant::now() < deadline {
