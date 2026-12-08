@@ -88,6 +88,8 @@ struct SettingsTargetIvars {
     state: RefCell<Option<Rc<RefCell<SettingsState>>>>,
 }
 
+type SharedSettingsState = Rc<RefCell<Option<Rc<RefCell<SettingsState>>>>>;
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -166,7 +168,7 @@ pub struct SettingsWindow {
     window: Retained<NSWindow>,
     _target: Retained<SettingsTarget>,
     state: Rc<RefCell<SettingsState>>,
-    state_slot: Rc<RefCell<Option<Rc<RefCell<SettingsState>>>>>,
+    state_slot: SharedSettingsState,
     mtm: MainThreadMarker,
 }
 
@@ -214,7 +216,7 @@ impl SettingsWindow {
         );
         window.setContentView(Some(&content));
 
-        let state_slot: Rc<RefCell<Option<Rc<RefCell<SettingsState>>>>> = Rc::new(RefCell::new(None));
+        let state_slot: SharedSettingsState = Rc::new(RefCell::new(None));
 
         // Шапка с логотипом-волной и адаптивным статусом Accessibility
         let badge = DictorBadgeView::new(rect(pad, 12.0, 32.0, 32.0), mtm);

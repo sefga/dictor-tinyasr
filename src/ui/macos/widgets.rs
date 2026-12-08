@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSDragOperation, NSDraggingDestination, NSDraggingInfo,
     NSEvent, NSFont, NSFontAttributeName, NSFontWeightMedium, NSFontWeightRegular,
@@ -1315,7 +1315,8 @@ pub fn add_styled_label(
     } else {
         unsafe { NSFontWeightRegular }
     };
-    field.setFont(Some(&unsafe { NSFont::systemFontOfSize_weight(size, weight) }));
+    let font = unsafe { NSFont::systemFontOfSize_weight(size, weight) };
+    field.setFont(Some(&font));
     if secondary {
         field.setTextColor(Some(&NSColor::secondaryLabelColor()));
     } else {
