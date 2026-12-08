@@ -50,8 +50,17 @@ jobs:
         run: cargo clippy --no-deps --all-targets --locked -- -D warnings
       - name: Test (release)
         run: cargo test --release --locked
+      - name: Import macOS signing certificate (optional)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: bash scripts/ci-macos-signing.sh setup
       - name: Build and package Dictor.app
         run: bash scripts/build-macos-app.sh --target aarch64-apple-darwin --package
+      - name: Cleanup macOS signing keychain
+        if: always()
+        run: bash scripts/ci-macos-signing.sh cleanup
       - name: Verify architecture and system-only dylibs
         run: |
           lipo -archs dist/Dictor.app/Contents/MacOS/dictor | grep -qx "arm64"
@@ -102,7 +111,7 @@ jobs:
             ### Скачать
             - **Windows 10/11 x64:** [`dictor.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/dictor.exe) — портативный единый `.exe` со встроенными весами.
             - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) или [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
-              *Если macOS блокирует первый запуск:* релизный бандл подписан `ad-hoc` подписью без платной нотаризации Apple (на macOS 15 Sequoia+ способ «ПКМ → Открыть» больше не работает). Перетащите `Dictor.app` в `/Applications`, затем либо откройте **Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»** (после первой попытки запуска), либо выполните в **Терминале** `xattr -dr com.apple.quarantine /Applications/Dictor.app` (подробная памятка — в файле `Как открыть на Mac.txt` внутри `.dmg`). После запуска выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*).
+              *Если macOS блокирует первый запуск:* без платной нотаризации Apple (при `ad-hoc` или локальной подписи) Gatekeeper блокирует файлы из браузера (на macOS 15 Sequoia+ способ «ПКМ → Открыть» больше не работает). Перетащите `Dictor.app` в `/Applications`, затем либо откройте **Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»** (после первой попытки запуска), либо выполните в **Терминале** `xattr -dr com.apple.quarantine /Applications/Dictor.app` (подробная памятка — в файле `Как открыть на Mac.txt` внутри `.dmg`). После запуска выдайте права **«Микрофон»** и **«Универсальный доступ»** (*Accessibility*). При сборке с постоянным сертификатом из секрета `MACOS_CERT_P12` автообновления внутри приложения сохраняют доверие и выданные права без повторного сброса.
 
             ### Проверка и изменения
             - Подробная история изменений: см. [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) и список коммитов ниже.

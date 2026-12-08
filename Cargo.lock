@@ -1113,7 +1113,7 @@ version = "0.1.0"
 
 [[package]]
 name = "tinyasr-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "block2",
  "cpal",

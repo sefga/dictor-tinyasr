@@ -136,7 +136,20 @@ bash scripts/build-macos-app.sh --package # + упакует .zip и .dmg в dis
 
 При первом запуске на macOS откроется окно настроек с подсказкой для выдачи прав **Специальные возможности** (*Accessibility* — для глобального `CGEventTap` и автовставки `Cmd+V`), а при первой записи система запросит доступ к **Микрофону**. В фоне приложение работает из строки меню (`Menu Bar`), а при открытии «Настроек» или «Распознавания аудио» отображается и в Dock / `Cmd+Tab`.
 
-Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md) · [Безопасное обновление и Accessibility на macOS](specs/005-safe-update-and-accessibility/spec.md) · [Обновление в один клик](specs/006-one-click-updater/spec.md).
+#### Постоянная подпись релизов `.app` (чтобы при автообновлении не сбрасывались права macOS)
+
+Без платного Apple Developer ID релизы в CI собираются с `ad-hoc` подписью (`-`), из-за чего при каждом обновлении меняется `CDHash` бинарника и macOS сбрасывает разрешение *Accessibility* (`tccutil reset` в апдейтере). Чтобы на вашем Mac (или при публикации с Apple Developer ID) подпись и права сохранялись между обновлениями:
+
+1. Откройте **«Связка ключей» (Keychain Access)** на Mac -> меню **Связка ключей -> Ассистент сертификации -> Создать сертификат…** (`Имя`: например, `Dictor Local Signing`, `Тип`: *Подпись кода* / *Code Signing*) и выставите доверие **«Всегда доверять»** для подписи кода. Либо используйте сертификат `Developer ID Application`.
+2. Экспортируйте сертификат вместе с закрытым ключом в файл `cert.p12` с паролем и закодируйте в base64: `base64 -i cert.p12 | pbcopy`.
+3. В настройках репозитория на GitHub (**Settings -> Secrets and variables -> Actions**) добавьте секреты:
+   - `MACOS_CERT_P12` — содержимое `cert.p12` в base64;
+   - `MACOS_CERT_PASSWORD` — пароль от `.p12`;
+   - `MACOS_SIGN_IDENTITY` *(необязательно)* — точное имя или SHA-1 сертификата (по умолчанию берётся первый сертификат из импортированного `.p12`).
+
+Если `MACOS_CERT_P12` не задан (например, в форках или PR), workflow продолжает собирать `Dictor.app` с `ad-hoc` подписью.
+
+Дополнительная проектная документация: [Импорт аудио](specs/dictor-next.md) · [Спецификация диктовки](specs/001-tinyasr-desktop/spec.md) · [Устойчивость и слабые ПК](specs/002-resilience-and-weak-cpu/spec.md) · [Порт для macOS](specs/003-macos-port/spec.md) · [Параллельный импорт файлов](specs/004-concurrent-file-import/spec.md) · [Безопасное обновление и Accessibility на macOS](specs/005-safe-update-and-accessibility/spec.md) · [Обновление в один клик](specs/006-one-click-updater/spec.md) · [Единый современный UI](specs/007-modern-minimal-ui/spec.md) · [Паритет UI на macOS](specs/008-macos-ui-parity/spec.md).
 
 ---
 

@@ -50,8 +50,17 @@ jobs:
         run: cargo clippy --no-deps --all-targets --locked -- -D warnings
       - name: Test (release)
         run: cargo test --release --locked
+      - name: Import macOS signing certificate (optional)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: bash scripts/ci-macos-signing.sh setup
       - name: Build and package Dictor.app
         run: bash scripts/build-macos-app.sh --target aarch64-apple-darwin --package
+      - name: Cleanup macOS signing keychain
+        if: always()
+        run: bash scripts/ci-macos-signing.sh cleanup
       - name: Verify architecture and system-only dylibs
         run: |
           lipo -archs dist/Dictor.app/Contents/MacOS/dictor | grep -qx "arm64"

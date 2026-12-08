@@ -55,6 +55,12 @@ chmod 755 "$APP_DIR/Contents/MacOS/dictor"
 cp "$ROOT_DIR/assets/macos/Info.plist" "$APP_DIR/Contents/Info.plist"
 cp "$ROOT_DIR/assets/macos/Dictor.icns" "$APP_DIR/Contents/Resources/Dictor.icns"
 
+# Поддерживаем CFBundleShortVersionString в Info.plist в актуальном состоянии из Cargo.toml
+CARGO_PKG_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT_DIR/Cargo.toml" | head -n 1)"
+if [ -n "$CARGO_PKG_VER" ] && [ -x /usr/libexec/PlistBuddy ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $CARGO_PKG_VER" "$APP_DIR/Contents/Info.plist"
+fi
+
 DEFAULT_CERT_NAME="Dictor Local Signing"
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
   SIGN_ID="$CODESIGN_IDENTITY"
@@ -70,8 +76,13 @@ else
   echo "==> Signing Dictor.app with identity: $SIGN_ID..."
 fi
 
-codesign --force --deep --sign "$SIGN_ID" --identifier com.tinyasr.dictor "$APP_DIR"
+if [ -n "${DICTOR_CI_KEYCHAIN:-}" ] && [ "$SIGN_ID" != "-" ]; then
+  codesign --force --deep --keychain "$DICTOR_CI_KEYCHAIN" --sign "$SIGN_ID" --identifier com.tinyasr.dictor "$APP_DIR"
+else
+  codesign --force --deep --sign "$SIGN_ID" --identifier com.tinyasr.dictor "$APP_DIR"
+fi
 codesign --verify --deep --strict "$APP_DIR"
+codesign -dvv "$APP_DIR" 2>&1 | grep -E '^(Identifier|Authority|Signature|TeamIdentifier|CDHash)=' || true
 
 echo "==> Checking dynamic library dependencies..."
 otool -L "$APP_DIR/Contents/MacOS/dictor"

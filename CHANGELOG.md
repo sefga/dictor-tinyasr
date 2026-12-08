@@ -1,5 +1,16 @@
 # История изменений (Changelog)
 
+## [0.3.1] - 2026-12-08
+
+### Добавлено и улучшено
+- **Полный визуальный паритет интерфейса macOS с Windows (`src/ui/macos/`, [spec.md](specs/008-macos-ui-parity/spec.md)):**
+  - Заменены стандартные кнопки и селекторы AppKit на кастомные векторные компоненты (`DictorButtonView`, `DictorSelectorView` + нативное меню `NSMenu`, `DictorBadgeView`, `DictorTextBoxBgView`, `DictorDropZoneView`) с единой мятно-изумрудной палитрой и пиктограммами из `src/ui/theme.rs`.
+  - Добавлено живое переключение светлой и тёмной темы через `viewDidChangeEffectiveAppearance` и принудительный вывод окон Настроек и Импорта на передний план (`orderFrontRegardless` + `activate`).
+- **Постоянная подпись `Dictor.app` в CI/релизах (`.github/workflows/ci.yml`, `release.yml`, `scripts/ci-macos-signing.sh`, `scripts/build-macos-app.sh`):**
+  - Добавлен опциональный импорт сертификата `.p12` из секретов GitHub (`MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`) во временную связку ключей с безопасным откатом на `ad-hoc` при отсутствии секретов.
+  - Автоматическая синхронизация `CFBundleShortVersionString` в `Info.plist` из `Cargo.toml` при сборке бандла и инструкция по настройке постоянной подписи в [README.md](README.md).
+- Пересобран портативный Windows-бинарник `dist/dictor.exe` под версию `0.3.1`.
+
 ## [0.3.0] - 2026-12-08
 
 ### Добавлено
