@@ -1,6 +1,6 @@
 # История изменений (Changelog)
 
-## [0.3.1] - 2026-12-08
+## [0.3.1] - 2026-12-11
 
 ### Добавлено и улучшено
 - **Полный визуальный паритет интерфейса macOS с Windows (`src/ui/macos/`, [spec.md](specs/008-macos-ui-parity/spec.md)):**
@@ -9,6 +9,9 @@
 - **Постоянная подпись `Dictor.app` в CI/релизах (`.github/workflows/ci.yml`, `release.yml`, `scripts/ci-macos-signing.sh`, `scripts/build-macos-app.sh`):**
   - Добавлен опциональный импорт сертификата `.p12` из секретов GitHub (`MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`) во временную связку ключей с безопасным откатом на `ad-hoc` при отсутствии секретов.
   - Автоматическая синхронизация `CFBundleShortVersionString` в `Info.plist` из `Cargo.toml` при сборке бандла и инструкция по настройке постоянной подписи в [README.md](README.md).
+
+### Исправлено
+- **Надёжное отображение капсулы диктовки поверх окон на Windows (`src/ui/windows/overlay.rs`, `src/app/coordinator.rs`):** при показе и периодически во время видимости восстанавливается z-order (`SetWindowPos` с `HWND_TOPMOST` и `SWP_NOACTIVATE`), чтобы браузеры (включая Chrome) не перекрывали капсулу без перехвата фокуса клавиатуры.
 - Пересобран портативный Windows-бинарник `dist/dictor.exe` под версию `0.3.1`.
 
 ## [0.3.0] - 2026-12-08
