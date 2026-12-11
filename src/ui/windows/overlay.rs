@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use windows::Win32::Foundation::{
     COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
@@ -24,8 +26,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, RegisterClassExW, SW_HIDE,
-    SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, HWND_TOPMOST,
+    RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
@@ -33,6 +36,7 @@ use windows::core::PCWSTR;
 use crate::ui::theme::OverlayWaveState;
 
 const OVERLAY_CLASS: &str = "TinyASRDesktopOverlayPill";
+const TOPMOST_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverlayPhase {
@@ -76,6 +80,7 @@ pub struct OverlayWindow {
     hint_format: IDWriteTextFormat,
     model: OverlayModel,
     wave: OverlayWaveState,
+    next_topmost_refresh: Option<Instant>,
 }
 
 impl OverlayWindow {
@@ -174,22 +179,22 @@ impl OverlayWindow {
                 hint_format,
                 model: OverlayModel::default(),
                 wave: OverlayWaveState::default(),
+                next_topmost_refresh: None,
             })
         }
     }
 
     pub fn update(&mut self, model: OverlayModel) {
-        self.model = model;
-        self.wave.step(self.model.level_rms);
-
-        if self.model.phase == OverlayPhase::Hidden {
-            unsafe {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
-            }
+        if model.phase == OverlayPhase::Hidden {
+            self.hide();
             return;
         }
 
-        self.render_and_show();
+        self.model = model;
+        self.wave.step(self.model.level_rms);
+        if self.render() && self.next_topmost_refresh.is_none() {
+            self.raise_topmost(Instant::now());
+        }
     }
 
     pub fn hide(&mut self) {
@@ -197,12 +202,39 @@ impl OverlayWindow {
         self.model.live_text.clear();
         self.model.level_rms = 0.0;
         self.wave.reset();
+        self.next_topmost_refresh = None;
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
 
-    fn render_and_show(&self) {
+    pub fn maintain_z_order(&mut self) {
+        let now = Instant::now();
+        if self
+            .next_topmost_refresh
+            .is_some_and(|deadline| now >= deadline)
+        {
+            self.raise_topmost(now);
+        }
+    }
+
+    fn raise_topmost(&mut self, now: Instant) {
+        // Windows can leave an already visible WS_EX_TOPMOST window behind the foreground.
+        self.next_topmost_refresh = Some(now + TOPMOST_REFRESH_INTERVAL);
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    fn render(&self) -> bool {
         unsafe {
             let hmon = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO {
@@ -258,7 +290,7 @@ impl OverlayWindow {
             else {
                 let _ = DeleteDC(mem_dc);
                 let _ = ReleaseDC(None, screen_dc);
-                return;
+                return false;
             };
             let old_bm = SelectObject(mem_dc, hbm.into());
 
@@ -470,7 +502,7 @@ impl OverlayWindow {
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
 
-            let _ = UpdateLayeredWindow(
+            let frame = UpdateLayeredWindow(
                 self.hwnd,
                 Some(screen_dc),
                 Some(&dst_pt),
@@ -481,12 +513,11 @@ impl OverlayWindow {
                 Some(&blend),
                 ULW_ALPHA,
             );
-            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-
             SelectObject(mem_dc, old_bm);
             let _ = DeleteObject(hbm.into());
             let _ = DeleteDC(mem_dc);
             let _ = ReleaseDC(None, screen_dc);
+            frame.is_ok()
         }
     }
 }
@@ -522,4 +553,51 @@ unsafe extern "system" fn overlay_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetWindow, IsWindowVisible};
+
+    fn is_above(window: HWND, other: HWND) -> bool {
+        let mut current = window;
+        while let Ok(next) = unsafe { GetWindow(current, GW_HWNDNEXT) } {
+            if next == other {
+                return true;
+            }
+            current = next;
+        }
+        false
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn visible_overlay_recovers_its_z_order_without_taking_focus() {
+        let foreground = unsafe { GetForegroundWindow() };
+        let mut overlay = OverlayWindow::create().unwrap();
+        let mut cover = OverlayWindow::create().unwrap();
+        let model = OverlayModel {
+            phase: OverlayPhase::Listening,
+            ..OverlayModel::default()
+        };
+
+        cover.update(model.clone());
+        overlay.update(model);
+        assert!(unsafe { IsWindowVisible(overlay.hwnd) }.as_bool());
+        assert!(is_above(overlay.hwnd, cover.hwnd));
+
+        cover.raise_topmost(Instant::now());
+        assert!(is_above(cover.hwnd, overlay.hwnd));
+
+        std::thread::sleep(TOPMOST_REFRESH_INTERVAL);
+        overlay.maintain_z_order();
+        assert!(is_above(overlay.hwnd, cover.hwnd));
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+
+        overlay.hide();
+        std::thread::sleep(TOPMOST_REFRESH_INTERVAL);
+        overlay.maintain_z_order();
+        assert!(!unsafe { IsWindowVisible(overlay.hwnd) }.as_bool());
+    }
 }

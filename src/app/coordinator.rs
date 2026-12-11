@@ -384,6 +384,9 @@ impl AppCoordinator {
                 self.overlay.hide();
             }
         }
+        #[cfg(target_os = "windows")]
+        self.overlay.maintain_z_order();
+
         if self.last_auto_check_tick.elapsed() >= Duration::from_secs(600) {
             self.last_auto_check_tick = Instant::now();
             if !self.update_status.is_busy()
