@@ -16,6 +16,8 @@
   &nbsp;&nbsp;
   <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Скачать для Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
   <br />
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.1"><img src="https://img.shields.io/badge/Android-Тестовый_APK-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Скачать тестовую версию для Android" height="40" /></a>
+  <br />
   <sub>
     Актуальный релиз: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Последний релиз" valign="middle" /></a> ·
     Mac (ZIP-архив): <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip"><code>Dictor-macos-arm64.zip</code></a> ·
@@ -23,6 +25,8 @@
     <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
   </sub>
 </p>
+
+Android-версия предоставляется для тестирования. Выберите APK по архитектуре телефона в предварительном релизе. Прямая запись с плавающей кнопки и другие возможности требуют проверки на устройстве. Инструкция по установке и сохранению данных доступна в [android/README.md](android/README.md).
 
 ---
 

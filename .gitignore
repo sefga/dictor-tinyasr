@@ -17,3 +17,13 @@ Thumbs.db
 .vscode/
 .idea/
 .agents/
+
+# Android port build artifacts
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/rust/target/
+/android/app/src/main/jniLibs/
+*.keystore
+*.jks
