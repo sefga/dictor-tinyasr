@@ -47,4 +47,4 @@
 .\android\gradlew.bat -p android :app:dependencies --configuration releaseRuntimeClasspath
 ```
 
-Пакеты находятся в `android/app/build/outputs/apk/release/`. Проверьте оба командой `apksigner verify --verbose --print-certs <APK>`: SHA-256 сертификата должен совпадать у обоих APK и с предыдущим выпуском. Подробные проверки сборки и обновления — в [инструкции](../specs/009-port-android-ime/quickstart.md).
+Пакеты находятся в `android/app/build/outputs/apk/release/`. Проверьте оба командой `apksigner verify --verbose --print-certs <APK>`: SHA-256 сертификата должен совпадать у обоих APK и с предыдущим выпуском, а в выводе должны быть `Verifies`, `Verified using v2 scheme: true` и `Verified using v3 scheme: true`. Подпись v3 обязательна для публикации; проверка опубликованного релиза выполняется автоматически workflow-файлом `.github/workflows/android-signature.yml`. Подробные проверки сборки и обновления — в [инструкции](../specs/009-port-android-ime/quickstart.md).

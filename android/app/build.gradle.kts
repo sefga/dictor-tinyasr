@@ -20,8 +20,8 @@ android {
         applicationId = "app.dictor.local"
         minSdk = apiLevel
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.0-rc.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -44,6 +44,8 @@ android {
             storePassword = requireNotNull(setting("DICTOR_KEYSTORE_PASS")) { "Задайте DICTOR_KEYSTORE_PASS" }
             keyAlias = requireNotNull(setting("DICTOR_KEY_ALIAS")) { "Задайте DICTOR_KEY_ALIAS" }
             keyPassword = requireNotNull(setting("DICTOR_KEY_PASS")) { "Задайте DICTOR_KEY_PASS" }
+            enableV2Signing = true
+            enableV3Signing = true
         }
         buildTypes.getByName("release").signingConfig = releaseKey
     }

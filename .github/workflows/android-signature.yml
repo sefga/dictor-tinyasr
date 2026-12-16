@@ -1,0 +1,55 @@
+name: Android release signature
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify APK signatures (v2+v3, pinned key)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release APKs and verify signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.release.tag_name }}"
+          REPO="${{ github.repository }}"
+          # Отпечаток сертификата подписи Dictor (CN=Dictor Android).
+          # При плановой смене ключа обновить это значение вместе с релизом.
+          EXPECTED_SHA256="6a02db601eb9132a3a1c5b26b40f5f8cbcb24408b1ab51caaf86d457a0b1c6e4"
+          gh release download "$TAG" --repo "$REPO" --pattern 'app-*-release.apk' --dir apk
+          shopt -s nullglob
+          apks=(apk/app-*-release.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "В релизе нет release-APK — публикация недействительна" >&2
+            exit 1
+          fi
+          BT="$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n1)"
+          seen_cert=""
+          for a in "${apks[@]}"; do
+            echo "== $a =="
+            "$BT/apksigner" verify --verbose "$a"
+            "$BT/apksigner" verify --verbose "$a" | grep -q 'Verifies'
+            "$BT/apksigner" verify --verbose "$a" | grep -q 'v2 scheme: true'
+            "$BT/apksigner" verify --verbose "$a" | grep -q 'v3 scheme: true'
+            cert="$("$BT/apksigner" verify --print-certs "$a" | sed -n 's/.*SHA-256 digest: //p' | tr 'A-F' 'a-f')"
+            if [ -z "$cert" ]; then
+              echo "Не удалось прочитать сертификат $a" >&2
+              exit 1
+            fi
+            if [ -n "$seen_cert" ] && [ "$cert" != "$seen_cert" ]; then
+              echo "Сертификаты APK в релизе различаются" >&2
+              exit 1
+            fi
+            seen_cert="$cert"
+          done
+          if [ "$seen_cert" != "$EXPECTED_SHA256" ]; then
+            echo "Сертификат $seen_cert не совпадает с ожидаемым $EXPECTED_SHA256" >&2
+            exit 1
+          fi
+          echo "OK: все APK релиза подписаны схемами v2+v3 ключом Dictor Android"
