@@ -275,6 +275,203 @@ mod history {
     }
 
     #[test]
+    fn retry_after_unrelated_history_change_preserves_both_operations() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        fill(&memory, 2);
+        let id = start(&memory, "Черновик");
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Отказ записи индекса"));
+            }
+            Ok(())
+        });
+        let mut core = core(&memory, id);
+        stop_and_decode(&mut core, id);
+        assert_eq!(settle(&mut core).0["state"], "Unsaved");
+        memory.clear_test_hook();
+        dispatch(&mut core, "Delete", Some(1), json!({}));
+        settle(&mut core);
+        dispatch(&mut core, "Retry", Some(id), json!({}));
+        let (result, _) = settle(&mut core);
+        assert_eq!(result["state"], "Result", "{result}");
+        let saved = index(&root.0);
+        assert!(!saved.phrases.contains(&1));
+        assert!(saved.phrases.contains(&id));
+    }
+
+    #[test]
+    fn retry_after_target_deletion_does_not_leave_finishing() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        let id = start(&memory, "Черновик");
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Отказ записи индекса"));
+            }
+            Ok(())
+        });
+        let mut core = core(&memory, id);
+        stop_and_decode(&mut core, id);
+        assert_eq!(settle(&mut core).0["state"], "Unsaved");
+        memory.clear_test_hook();
+        dispatch(&mut core, "Delete", Some(id), json!({}));
+        settle(&mut core);
+        dispatch(&mut core, "Retry", Some(id), json!({}));
+        let (result, _) = settle(&mut core);
+        assert_ne!(result["state"], "Finishing", "{result}");
+        assert!(!index(&root.0).phrases.contains(&id));
+    }
+
+    #[test]
+    fn failed_deletion_exposes_retry_to_a_new_view_until_success() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        fill(&memory, 1);
+        let mut core = core(&memory, 1);
+        core.state = State::Ready;
+        core.session = None;
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Отказ удаления"));
+            }
+            Ok(())
+        });
+        dispatch(&mut core, "Delete", Some(1), json!({}));
+        let failed = settle(&mut core).0;
+        assert_eq!(failed["memory"]["pendingRetry"]["kind"], "delete");
+        assert_eq!(failed["memory"]["pendingRetry"]["id"], "1");
+        let fresh_view = dispatch(&mut core, "Memory", None, json!({}));
+        assert_eq!(fresh_view["memory"]["pendingRetry"]["kind"], "delete");
+        settle(&mut core);
+        memory.clear_test_hook();
+        dispatch(&mut core, "Retry", Some(1), json!({"retryKind":"delete"}));
+        let retried = settle(&mut core).0;
+        assert!(retried["memory"]["pendingRetry"].is_null(), "{retried}");
+        assert!(!index(&root.0).phrases.contains(&1));
+    }
+
+    #[test]
+    fn failed_draft_promotion_can_be_retried_while_result_is_unsaved() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        let id = start(&memory, "Черновик");
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Нет места"));
+            }
+            Ok(())
+        });
+        let mut core = core(&memory, id);
+        stop_and_decode(&mut core, id);
+        assert_eq!(settle(&mut core).0["state"], "Unsaved");
+        dispatch(&mut core, "SaveDraft", Some(id), json!({}));
+        let failed = settle(&mut core).0;
+        assert_eq!(
+            failed["memory"]["pendingRetry"]["kind"], "saveDraft",
+            "{failed}"
+        );
+        memory.clear_test_hook();
+        dispatch(
+            &mut core,
+            "Retry",
+            Some(id),
+            json!({"retryKind":"saveDraft"}),
+        );
+        settle(&mut core);
+        assert!(index(&root.0).phrases.contains(&id));
+    }
+
+    #[test]
+    fn failed_checkpoint_can_be_retried_and_acknowledged() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        let id = start(&memory, "Старый черновик");
+        let mut core = core(&memory, id);
+        core.speech = Some(Speech::spawn().unwrap());
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Нет места"));
+            }
+            Ok(())
+        });
+        dispatch(&mut core, "Poll", None, json!({}));
+        let failed = settle(&mut core).0;
+        assert_eq!(failed["recording"]["checkpointFailed"], true, "{failed}");
+        memory.clear_test_hook();
+        dispatch(&mut core, "Retry", Some(id), json!({}));
+        let saved = settle(&mut core).0;
+        assert_eq!(saved["recording"]["checkpointFailed"], false, "{saved}");
+        assert_eq!(core.session.as_ref().unwrap().saved.0, "Итоговый текст");
+    }
+
+    #[test]
+    fn retry_failed_delete_after_an_unrelated_delete() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        fill(&memory, 2);
+        let mut core = core(&memory, 1);
+        core.state = State::Ready;
+        core.session = None;
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Отказ удаления"));
+            }
+            Ok(())
+        });
+        dispatch(&mut core, "Delete", Some(1), json!({}));
+        assert_eq!(settle(&mut core).0["memory"]["pendingRetry"]["id"], "1");
+        memory.clear_test_hook();
+        dispatch(&mut core, "Delete", Some(2), json!({}));
+        let after_other = settle(&mut core).0;
+        assert_eq!(
+            after_other["memory"]["pendingRetry"]["id"], "1",
+            "{after_other}"
+        );
+        dispatch(&mut core, "Retry", Some(1), json!({"retryKind":"delete"}));
+        let result = settle(&mut core).0;
+        assert!(result["memory"]["pendingRetry"].is_null(), "{result}");
+        assert!(index(&root.0).phrases.is_empty());
+    }
+
+    #[test]
+    fn retry_clear_does_not_delete_new_history_after_confirmation() {
+        let root = TestDir::new();
+        let memory = Arc::new(MemoryHandle::spawn(root.0.clone()));
+        worker_events(&memory);
+        fill(&memory, 1);
+        let mut core = core(&memory, 1);
+        core.state = State::Ready;
+        core.session = None;
+        memory.set_test_hook(|point| {
+            if point == PublishPoint::BeforeIndexReplace {
+                return Err(io::Error::other("Отказ очистки"));
+            }
+            Ok(())
+        });
+        dispatch(&mut core, "Clear", None, json!({}));
+        assert_eq!(
+            settle(&mut core).0["memory"]["pendingRetry"]["kind"],
+            "clear"
+        );
+        memory.clear_test_hook();
+        insert(&memory, "Новая фраза");
+        dispatch(&mut core, "Retry", None, json!({"retryKind":"clear"}));
+        let result = settle(&mut core).0;
+        assert!(
+            result["memory"]["hasError"].as_bool().unwrap_or(false),
+            "{result}"
+        );
+        assert_eq!(index(&root.0).phrases.len(), 2);
+    }
+
+    #[test]
     fn intent_and_repeated_stop_are_ordered_around_index_replacement() {
         for point in [
             PublishPoint::BeforeIndexReplace,

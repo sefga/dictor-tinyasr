@@ -44,6 +44,7 @@ public final class Native {
     private static volatile boolean autoBlocked, faultBefore, faultDuring;
     private static volatile JSONObject lastState;
     private static volatile Capture capture;
+    private static volatile Capture closingCapture;
     private static volatile Playback player;
     private static volatile String screenHint = "";
     private static String copyBlockedId = "", dismissedPrivateId = "";
@@ -97,9 +98,13 @@ public final class Native {
     private static void requestTrim(boolean critical) {
         if (critical) emergencyStopCapture("resource_pressure");
         enqueue(() -> {
-            trimRequested = true;
-            if (lastState != null && busy(lastState)) exchange("Trim", "", json("critical", critical));
-            else trimWhenIdle();
+            if (lastState != null && busy(lastState)) {
+                trimRequested = false;
+                exchange("Trim", "", json("critical", critical));
+            } else {
+                trimRequested = true;
+                trimWhenIdle();
+            }
         });
     }
 
@@ -552,7 +557,7 @@ public final class Native {
         }
     }
 
-    static boolean isCapturing() { return capture != null; }
+    static boolean isCapturing() { return capture != null || closingCapture != null; }
 
     static final class Capture {
         final long gen = GEN, attempt;
@@ -589,7 +594,7 @@ public final class Native {
         if (id.isEmpty()) return;
         Capture c = new Capture(id, bubble, ++attempt);
         synchronized (MIC) {
-            if (!autoBlocked && capture == null && epoch == (bubble ? bubbleEpoch : screenEpoch)) {
+            if (!autoBlocked && capture == null && closingCapture == null && epoch == (bubble ? bubbleEpoch : screenEpoch)) {
                 c.synthetic = syntheticCapture;
                 syntheticCapture = null;
                 capture = c;
@@ -794,21 +799,28 @@ public final class Native {
     private static void releaseRecorder(Capture c, AudioRecord rec, AudioRouting.OnRoutingChangedListener routing,
             AudioManager.AudioRecordingCallback silencing) {
         synchronized (c) {
-            if (c.record == rec) {
-                c.record = null;
-                c.released = true;
-            }
             quiet(rec::stop, () -> rec.removeOnRoutingChangedListener(routing));
             if (Build.VERSION.SDK_INT >= 29) quiet(() -> rec.unregisterAudioRecordingCallback(silencing));
-            quiet(rec::release);
+            try {
+                rec.release();
+                if (c.record == rec) {
+                    c.record = null;
+                    c.released = true;
+                }
+            } catch (RuntimeException ignored) {
+                // Keep the recorder marked as owned if Android did not confirm release.
+            }
         }
     }
 
     private static void audioClosed(Capture c) {
         abandon(c.focus);
         synchronized (MIC) {
-            c.audioOwned = false;
-            if (c.stopComplete) reportCaptureClosed(c);
+            if (c.record == null) {
+                c.audioOwned = false;
+                if (closingCapture == c) closingCapture = null;
+                if (c.stopComplete) reportCaptureClosed(c);
+            }
         }
     }
 
@@ -893,6 +905,7 @@ public final class Native {
                 synchronized (COPY) {
                     if (event != null && !"Stop".equals(event)) copyBlockedId = c.id;
                     capture = null;
+                    if (c.audioOwned) closingCapture = c;
                 }
             }
             c.stopped = true;

@@ -55,8 +55,6 @@ public class Panel extends LinearLayout {
     private final Button openRecorder;
     private int availableWidth, availableHeight;
     private String requestedDraftId = "";
-    private String memoryRetryKind = "refresh", memoryRetryId = "";
-    private boolean memoryMutationRequested;
     private Boolean requestedPrivateOnce;
     private View confirmationPrevious;
     private boolean draftDeferred; // «Позже» для черновика: скрыть, но не трогать данные
@@ -159,6 +157,8 @@ public class Panel extends LinearLayout {
         LinearLayout previewBody = box();
         previewBody.addView(warnView);
         previewBody.addView(previewView);
+        retryCheckpointButton = btn("Повторить сохранение черновика", "Повторить сохранение текущего черновика");
+        previewBody.addView(retryCheckpointButton);
         previewScroll.addView(previewBody);
         stopButton = btn("Стоп", "Остановить запись");
         cancelButton = btn("Отмена", "Отменить диктовку и удалить текущие текст и звук");
@@ -169,8 +169,6 @@ public class Panel extends LinearLayout {
         hideButton = btn("Скрыть", "Прервать запись и скрыть панель");
         recRow.addView(hideButton, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         recBox.addView(recRow);
-        retryCheckpointButton = btn("Повторить сохранение черновика", "Повторить сохранение текущего черновика");
-        recBox.addView(retryCheckpointButton);
         recBox.addView(previewScroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(140)));
         addView(recBox);
 
@@ -371,9 +369,15 @@ public class Panel extends LinearLayout {
         confirmBox.setVisibility(GONE);
         previewView.setText("");
         resultTextView.setText("");
+        resultMsgView.setText("");
+        resultWarnView.setText("");
+        saveStatusView.setText("");
+        copyStatusView.setText("");
+        idleHint.setText("");
         draftTextView.setText("");
         openedTextView.setText("");
         confirmText.setText("");
+        memItemsBox.removeAllViews();
         openedShownId = "";
         lastMemSig = "";
         requestedPrivateOnce = null;
@@ -470,6 +474,7 @@ public class Panel extends LinearLayout {
     }
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int maxHeight = MeasureSpec.getSize(heightSpec);
+        if (floating && availableHeight > 0) maxHeight = Math.min(maxHeight, availableHeight);
         if (maxHeight > 0 && MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
             float scale = Math.max(1f, getResources().getConfiguration().fontScale);
             int reserved = dp((int) (120 + 70 * scale));
@@ -477,6 +482,7 @@ public class Panel extends LinearLayout {
             resizeScroll(resultScroll, Math.max(dp48, Math.min(dp(150), maxHeight - reserved)));
             resizeScroll(previewScroll, Math.max(dp48, Math.min(dp(140), maxHeight - reserved)));
             resizeScroll(confirmationScroll, Math.max(dp48, Math.min(dp(120), maxHeight - dp((int)(70 * scale)))));
+            resizeScroll(settingsScroll, Math.max(dp48, maxHeight - dp(80)));
         }
         if (floating && availableWidth > 0) widthSpec = MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST);
         if (floating && availableHeight > 0) heightSpec = MeasureSpec.makeMeasureSpec(availableHeight, MeasureSpec.AT_MOST);
@@ -543,24 +549,7 @@ public class Panel extends LinearLayout {
 
     public void refresh() { render(Native.getLastState()); }
 
-    private void send(String kind, String id, JSONObject payload) {
-        switch (kind) {
-            case "SaveDraft": memoryRetryKind = "saveDraft"; memoryMutationRequested = true; break;
-            case "Delete": memoryRetryKind = "delete"; memoryMutationRequested = true; break;
-            case "Clear": memoryRetryKind = "clear"; memoryMutationRequested = true; break;
-            case "AudioDelete": memoryRetryKind = "audioDelete"; memoryMutationRequested = true; break;
-            case "Memory":
-                if (!memoryMutationRequested) {
-                    memoryRetryKind = "refresh";
-                    memoryRetryId = "";
-                }
-                Native.send(kind, id, payload);
-                return;
-            default: Native.send(kind, id, payload); return;
-        }
-        memoryRetryId = id;
-        Native.send(kind, id, payload);
-    }
+    private void send(String kind, String id, JSONObject payload) { Native.send(kind, id, payload); }
 
     public void sendSettings(JSONObject overrides) {
         JSONObject settings = last == null ? null : last.optJSONObject("settings");
@@ -602,12 +591,7 @@ public class Panel extends LinearLayout {
         langEn.setOnClickListener(v -> sendSettings(Native.json("lang", "en")));
 
         stopButton.setOnClickListener(v -> Native.finish(sessionId(), "Stop"));
-        cancelButton.setOnClickListener(v -> {
-            memoryRetryKind = "cancel";
-            memoryRetryId = sessionId();
-            memoryMutationRequested = true;
-            Native.finish(sessionId(), "Cancel");
-        });
+        cancelButton.setOnClickListener(v -> Native.finish(sessionId(), "Cancel"));
         hideButton.setOnClickListener(v -> { Native.finish(sessionId(), "Hide"); host.onHide(); });
 
         copyButton.setOnClickListener(v -> {
@@ -619,8 +603,12 @@ public class Panel extends LinearLayout {
         });
         retrySaveButton.setOnClickListener(v -> send("Retry", sessionId(), null));
         retryCheckpointButton.setOnClickListener(v -> send("Retry", sessionId(), null));
-        retryMemoryButton.setOnClickListener(v -> send("Retry", memoryRetryId,
-                Native.json("retryKind", memoryRetryKind)));
+        retryMemoryButton.setOnClickListener(v -> {
+            JSONObject memory = last == null ? null : last.optJSONObject("memory");
+            JSONObject retry = memory == null ? null : memory.optJSONObject("pendingRetry");
+            if (retry != null) send("Retry", retry.isNull("id") ? "" : retry.optString("id", ""),
+                    Native.json("retryKind", retry.optString("kind")));
+        });
         dismissButton.setOnClickListener(v -> {
             if (stateName().equals("Unsaved")) {
                 confirm("Закрыть несохранённый результат?",
@@ -934,7 +922,9 @@ public class Panel extends LinearLayout {
 
     private void renderMemory(JSONObject mem) {
         String playingId = Native.playingId();
-        String sig = mem.toString() + "|" + playingId + "|" + openedShownId + "|" + draftDeferred;
+        JSONObject rec = last == null ? null : last.optJSONObject("recording");
+        String operationError = rec == null ? "" : rec.optString("errorMessage", "");
+        String sig = mem.toString() + "|" + playingId + "|" + openedShownId + "|" + draftDeferred + "|" + operationError;
         if (sig.equals(lastMemSig)) return;
         lastMemSig = sig;
 
@@ -943,12 +933,9 @@ public class Panel extends LinearLayout {
         int count = items == null ? 0 : Math.min(items.length(), 10);
         memInfoView.setText("Последние фразы: " + count + " из 10. Звук: " + mb(bytes)
                 + (mem.has("phraseCount") ? ". Записей в индексе: " + mem.optInt("phraseCount", count) : ""));
-        JSONObject rec = last == null ? null : last.optJSONObject("recording");
-        String operationError = rec == null ? "" : rec.optString("errorMessage", "");
-        boolean hasErr = mem.optBoolean("hasError", false)
-                || memoryMutationRequested && !operationError.isEmpty();
+        boolean hasErr = mem.optBoolean("hasError", false) || mem.optJSONObject("pendingRetry") != null;
         memErrorView.setVisibility(hasErr ? VISIBLE : GONE);
-        retryMemoryButton.setVisibility(hasErr ? VISIBLE : GONE);
+        retryMemoryButton.setVisibility(mem.optJSONObject("pendingRetry") != null ? VISIBLE : GONE);
         if (hasErr) memErrorView.setText(!operationError.isEmpty() ? operationError
                 : mem.optString("errorMessage", "Ошибка памяти. Читаемые фразы сохранены."));
 

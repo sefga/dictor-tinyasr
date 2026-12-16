@@ -99,7 +99,10 @@ fn private_mode_survives_failed_bubble_capture_until_screen_retry() {
     let mut recorder = Recorder::ready();
     let id = recorder.down(100);
     let failed = recorder.send("CaptureFailed", Some(&id), 110, json!({}));
-    assert_eq!(failed["privateOnce"], true, "private selection lost: {failed}");
+    assert_eq!(
+        failed["privateOnce"], true,
+        "private selection lost: {failed}"
+    );
     recorder.send(
         "Capabilities",
         None,
@@ -109,6 +112,34 @@ fn private_mode_survives_failed_bubble_capture_until_screen_retry() {
     let retry = recorder.send("Down", None, 130, json!({"source": "screen"}));
     assert_eq!(retry["state"], "Starting", "{retry}");
     assert_eq!(retry["recording"]["privateMode"], true, "{retry}");
+}
+
+#[test]
+fn private_mode_survives_failed_screen_start_and_stale_cancel() {
+    let mut recorder = Recorder::ready();
+    recorder.send(
+        "Capabilities",
+        None,
+        20,
+        json!({"micPerm":true,"activityVisible":true}),
+    );
+    recorder.send("PrivateOnce", None, 21, json!({"privateMode":true}));
+    let start = recorder.send("Down", None, 22, json!({"source":"screen"}));
+    let id = start["id"].as_str().unwrap().to_owned();
+    let stale = recorder.send("Cancel", Some("999"), 23, json!({}));
+    assert_eq!(stale["privateOnce"], true, "{stale}");
+    let failed = recorder.send("CaptureFailed", Some(&id), 24, json!({}));
+    assert_eq!(failed["privateOnce"], true, "{failed}");
+    let retry = recorder.send("Down", None, 25, json!({"source":"screen"}));
+    assert_eq!(retry["recording"]["privateMode"], true, "{retry}");
+}
+
+#[test]
+fn private_mode_survives_start_timeout() {
+    let mut recorder = Recorder::ready();
+    let id = recorder.down(100);
+    let timed_out = recorder.send("Poll", Some(&id), 3101, json!({}));
+    assert_eq!(timed_out["privateOnce"], true, "{timed_out}");
 }
 
 fn assert_effect(reply: &Value, kind: &str, id: &str) {

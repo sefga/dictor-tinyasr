@@ -558,7 +558,7 @@ public class PrivacyTest {
             assertNotNull(manager);
             manager.deleteNotificationChannel(MicService.CHANNEL);
             assertTrue("Реальный AudioRecord не освобождён после потери канала уведомлений",
-                    waitForCaptureReleased(second, 3000));
+                    waitForCaptureReleased(second, 500));
             assertTrue("MicService не остановлен после потери канала",
                     waitForMicServiceStopped(3000));
             // Канал пересоздаётся для остальных тестов тем же кодом, что использует приложение.
@@ -830,17 +830,14 @@ public class PrivacyTest {
             Field f = Native.class.getDeclaredField("work");
             f.setAccessible(true);
             Handler work = (Handler) f.get(null);
-            if (work != null) {
-                CountDownLatch workLatch = new CountDownLatch(1);
-                if (work.post(workLatch::countDown)) {
-                    workLatch.await(5, TimeUnit.SECONDS);
-                }
-            }
+            assertNotNull("Очередь dictor-bridge не инициализирована", work);
+            CountDownLatch workLatch = new CountDownLatch(1);
+            assertTrue("Не удалось поставить задачу в dictor-bridge", work.post(workLatch::countDown));
+            assertTrue("Истекло ожидание dictor-bridge", workLatch.await(5, TimeUnit.SECONDS));
             CountDownLatch uiLatch = new CountDownLatch(1);
-            if (new Handler(Looper.getMainLooper()).post(uiLatch::countDown)) {
-                uiLatch.await(5, TimeUnit.SECONDS);
-            }
-        } catch (Exception ignored) {}
+            assertTrue("Не удалось поставить задачу в UI", new Handler(Looper.getMainLooper()).post(uiLatch::countDown));
+            assertTrue("Истекло ожидание UI", uiLatch.await(5, TimeUnit.SECONDS));
+        } catch (Exception error) { throw new AssertionError("Ошибка синхронизации теста", error); }
         inst.waitForIdleSync();
     }
 

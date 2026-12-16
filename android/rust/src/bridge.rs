@@ -215,9 +215,9 @@ pub fn handle_dispatch(core: &mut AppCore, json_in: &str) -> String {
         reply["recording"]["errorMessage"] = json!("Некорректное событие");
         return reply.to_string();
     };
-    if !matches!(event.kind, Kind::Boot)
-        && core.generation.is_some()
-        && event.generation.as_ref().or(payload.generation.as_ref()) != core.generation.as_ref()
+    if core.generation.is_some()
+        && (matches!(event.kind, Kind::Boot)
+            || event.generation.as_ref() != core.generation.as_ref())
     {
         return core.snapshot(event.seq, Vec::new()).to_string();
     }

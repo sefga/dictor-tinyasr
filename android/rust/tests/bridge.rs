@@ -98,6 +98,24 @@ mod contract {
     }
 
     #[test]
+    fn repeated_boot_and_payload_only_generation_do_not_consume_sequence() {
+        let mut core = ready();
+        let root = std::env::temp_dir();
+        let boot =
+            json!({"v":1,"seq":999,"gen":7,"kind":"Boot","payload":{"rootDir":root,"gen":7}});
+        dispatch(&mut core, boot);
+        dispatch(
+            &mut core,
+            json!({"v":1,"seq":998,"kind":"Poll","payload":{"gen":7}}),
+        );
+        let valid = dispatch(
+            &mut core,
+            json!({"v":1,"seq":1,"gen":7,"kind":"Down","payload":{"trial":true}}),
+        );
+        assert_eq!(valid["state"], "Starting", "{valid}");
+    }
+
+    #[test]
     fn pcm_validates_before_reading_and_latches_overflow_on_block_26() {
         let mut core = ready();
         assert_eq!(handle_pcm(&core, 0, &[1]), 3);
@@ -279,6 +297,10 @@ mod contract {
                 assert_ne!(opened["recording"]["errorMessage"], "");
             } else {
                 assert_eq!(opened["memory"]["opened"]["text"], "Фраза");
+                assert_eq!(
+                    opened["memory"]["opened"]["id"].as_str(),
+                    Some(id.to_string().as_str())
+                );
             }
             let gate = block_index(&memory, fail);
             assert_eq!(

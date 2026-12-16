@@ -162,6 +162,13 @@ pub struct MemorySummary {
     pub has_error: bool,
     pub error_message: Option<String>,
     pub offer_delete_old_audio: bool,
+    pub pending_retry: Option<PendingRetry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PendingRetry {
+    pub kind: &'static str,
+    pub id: Option<String>,
 }
 
 fn serialize_id<S: serde::Serializer>(id: &i64, serializer: S) -> Result<S::Ok, S::Error> {
@@ -524,7 +531,6 @@ impl MemoryHandle {
     pub fn open_entry(&self, id: i64) {
         self.send(move |store| {
             let result = store.opened_entry(id).map_err(|error| error.to_string());
-            store.opened = result.as_ref().ok().map(|entry| entry.id);
             store.emit(MemoryEvent::Opened(result));
         });
     }
@@ -762,7 +768,7 @@ impl WriteKind {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Removal {
     Cancel(SessionKey),
     Entry(i64),
@@ -788,7 +794,6 @@ struct Store {
     shared: Arc<Mutex<Shared>>,
     index: Option<Index>,
     stage: Option<Stage>,
-    opened: Option<i64>,
     issue: Option<String>,
     backup_enabled: bool,
     audio_failed: Option<i64>,
@@ -804,7 +809,6 @@ impl Store {
             shared,
             index: None,
             stage: None,
-            opened: None,
             issue: None,
             backup_enabled: false,
             audio_failed: None,
@@ -1302,9 +1306,14 @@ impl Store {
                 error
             }
         });
-        self.retry_removal = error
-            .as_ref()
-            .map(|_| (removal, lock(&self.shared).revision));
+        if error.is_some() {
+            self.retry_removal = Some((removal, lock(&self.shared).revision));
+        } else if self
+            .retry_removal
+            .is_some_and(|(pending, _)| pending == removal)
+        {
+            self.retry_removal = None;
+        }
         if let Some(error) = &error {
             self.issue = Some(error.clone());
         }
@@ -1331,17 +1340,29 @@ impl Store {
                     .and_then(|()| self.repair_audio()),
             );
         }
-        let current_revision = self.index.as_ref().map(|index| index.revision);
-        if let RetryKind::Session(id) = kind
-            && let Some((key, write, _, expected)) = &self.retry_session
-            && key.1 == id
-            && (current_revision != Some(revision) || *expected != revision)
-        {
-            let error = Some("Память изменилась; отложенное сохранение не выполнено".into());
+        if let RetryKind::Session(id) = kind {
+            let retry = self
+                .retry_session
+                .clone()
+                .filter(|(key, _, _, _)| key.1 == id);
+            if let Some((key, write, entry, expected)) = retry {
+                let can_rebase = self.index.as_ref().is_some_and(|index| {
+                    index.revision == revision
+                        && index.draft == Some(id)
+                        && !index.phrases.contains(&id)
+                });
+                if expected == revision || can_rebase {
+                    self.retry_session = Some((key, write, entry.clone(), revision));
+                    self.write_session(key, write, entry);
+                    return;
+                }
+            }
             let summary = self.summary();
-            self.emit(match write {
-                WriteKind::Interrupt => MemoryEvent::DraftAction { id, ok: false, error, summary },
-                _ => MemoryEvent::Finalized { id, ok: false, error, summary },
+            self.emit(MemoryEvent::Finalized {
+                id,
+                ok: false,
+                error: Some("Повтор недоступен: память изменилась или запись удалена".into()),
+                summary,
             });
             return;
         }
@@ -1351,22 +1372,19 @@ impl Store {
             .is_some_and(|index| index.revision == revision)
         {
             match kind {
-                RetryKind::Session(id) => {
-                    if let Some((key, kind, entry, expected)) = self.retry_session.clone()
-                        && key.1 == id
-                        && expected == revision
-                    {
-                        self.write_session(key, kind, entry);
-                    }
-                }
+                RetryKind::Session(_) => unreachable!(),
                 RetryKind::SaveDraft(id) => {
-                    if self.retry_promote == Some((id, revision)) {
+                    if self.retry_promote.is_some_and(|(target, _)| target == id)
+                        && self
+                            .index
+                            .as_ref()
+                            .is_some_and(|index| index.draft == Some(id))
+                    {
                         self.promote_id(id);
                     }
                 }
                 _ => {
                     if let Some((removal, expected)) = self.retry_removal
-                        && expected == revision
                         && match (kind, removal) {
                             (RetryKind::Delete(id), Removal::Entry(target))
                             | (RetryKind::Cancel(id), Removal::Cancel((_, target))) => id == target,
@@ -1375,8 +1393,24 @@ impl Store {
                             _ => false,
                         }
                     {
-                        self.retry_removal = None;
-                        self.remove(removal);
+                        let target_unchanged =
+                            self.index.as_ref().is_some_and(|index| match removal {
+                                Removal::Entry(id) => {
+                                    index.phrases.contains(&id) || index.draft == Some(id)
+                                }
+                                Removal::Cancel((_, id)) => index.draft == Some(id),
+                                Removal::Audio(Some(id)) => index.phrases.contains(&id),
+                                Removal::All | Removal::Audio(None) => false,
+                            });
+                        if expected == revision || target_unchanged {
+                            self.retry_removal = None;
+                            self.remove(removal);
+                        } else {
+                            self.retry_removal = None;
+                            self.issue = Some(
+                                "Память изменилась. Проверьте данные и повторите действие.".into(),
+                            );
+                        }
                     }
                 }
             }
@@ -1573,6 +1607,32 @@ impl Store {
             error_message: self.issue.clone(),
             ..MemorySummary::default()
         };
+        summary.pending_retry = self
+            .retry_removal
+            .map(|(removal, _)| {
+                let (kind, id) = match removal {
+                    Removal::Cancel((_, id)) => ("cancel", Some(id)),
+                    Removal::Entry(id) => ("delete", Some(id)),
+                    Removal::All => ("clear", None),
+                    Removal::Audio(id) => ("audioDelete", id),
+                };
+                PendingRetry {
+                    kind,
+                    id: id.map(|value| value.to_string()),
+                }
+            })
+            .or_else(|| {
+                self.retry_promote.map(|(id, _)| PendingRetry {
+                    kind: "saveDraft",
+                    id: Some(id.to_string()),
+                })
+            });
+        if summary.pending_retry.is_none() && summary.error_message.is_some() {
+            summary.pending_retry = Some(PendingRetry {
+                kind: "refresh",
+                id: None,
+            });
+        }
         let mut playable = Vec::new();
         if let Some(index) = &self.index {
             summary.items = index
@@ -1583,7 +1643,6 @@ impl Store {
             summary.draft = index.draft.map(|id| self.meta(id, true)).filter(|meta| {
                 meta.corrupt || meta.text_len > 0 || meta.audio != AudioStatus::None
             });
-            summary.opened = self.opened.and_then(|id| self.opened_entry(id).ok());
             summary.phrase_count = summary.items.len();
             match self.audio_total() {
                 Ok(total) => summary.total_audio_bytes = total,

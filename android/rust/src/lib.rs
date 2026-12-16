@@ -345,7 +345,6 @@ impl AppCore {
             self.error = "Не удалось выделить номер записи".into();
             return;
         }
-        self.private_once = false;
         self.error.clear();
         self.status = "";
         self.copy_status = "None";
@@ -380,6 +379,7 @@ impl AppCore {
             }
             return;
         }
+        self.private_once = false;
         let s = self.session.as_mut().unwrap();
         s.sample_rate = rate;
         s.capture_source = source.into();
@@ -710,7 +710,7 @@ impl AppCore {
                         if s.auto_copy && s.end == End::Stop {
                             self.copy(Some(id));
                         }
-                    } else if s.end < End::Interrupt {
+                    } else {
                         self.state = State::Unsaved;
                         self.error = error.unwrap_or_else(|| "Не удалось сохранить фразу".into());
                     }
@@ -911,7 +911,7 @@ impl AppCore {
             self.read_memory();
         }
         let current = id.is_some() && id == self.id();
-        if matches!(kind, Cancel) {
+        if matches!(kind, Cancel) && (id.is_none() || current) {
             self.private_once = false;
         }
         match kind {
@@ -983,13 +983,6 @@ impl AppCore {
             RouteLost if current => self.hide(false, "E04: источник звука потерян"),
             Interrupted if current => self.hide(false, "E04: захват прерван системой"),
             CaptureFailed if current => {
-                if self.state == State::Starting
-                    && self.session.as_ref().is_some_and(|session| {
-                        session.source == Source::Bubble && session.private_mode && !session.trial_mode
-                    })
-                {
-                    self.private_once = true;
-                }
                 self.end(End::Interrupt, "E03: не удалось открыть микрофон")
             }
             CaptureReady => self.capture_ready(
@@ -1039,10 +1032,12 @@ impl AppCore {
                     s.checkpoint_retry = true;
                 }
             }
-            Retry if !self.busy() && self.state == State::Unsaved => {
-                if p.retry_kind.as_deref().is_none_or(|kind| kind == "session") {
-                    self.memory_action(kind, id);
-                }
+            Retry
+                if !self.busy()
+                    && self.state == State::Unsaved
+                    && p.retry_kind.as_deref().is_none_or(|kind| kind == "session") =>
+            {
+                self.memory_action(kind, id);
             }
             Retry if !self.busy() && !self.caps.locked => {
                 let retry = match (p.retry_kind.as_deref(), id) {

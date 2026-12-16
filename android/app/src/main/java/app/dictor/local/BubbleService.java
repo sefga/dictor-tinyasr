@@ -116,15 +116,8 @@ public final class BubbleService extends Service {
             @Override
             public void onMicPermissionNeeded(boolean privateMode, String lang) {
                 android.widget.Toast.makeText(BubbleService.this,
-                        "Разрешите микрофон в приложении Dictor", android.widget.Toast.LENGTH_LONG).show();
-                try {
-                    Intent open = new Intent(BubbleService.this, MainActivity.class)
-                            .setAction("app.dictor.local.START_SCREEN")
-                            .putExtra("privateMode", privateMode)
-                            .putExtra("lang", lang)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    startActivity(open);
-                } catch (RuntimeException ignored) {}
+                        "Откройте Dictor и нажмите микрофон, чтобы разрешить доступ", android.widget.Toast.LENGTH_LONG).show();
+                Native.showRecorder();
             }
         });
         installDrag();
