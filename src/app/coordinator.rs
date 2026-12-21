@@ -823,10 +823,19 @@ impl AppCoordinator {
                         wake.post();
                     }) {
                     Ok(worker) => self.paste_worker = Some(worker),
-                    Err(error) => self.on_paste_finished(
-                        session_id,
-                        PasteOutcome::ClipboardLocked(error.to_string()),
-                    ),
+                    Err(error) => {
+                        log_event(
+                            LogLevel::Warn,
+                            "clipboard",
+                            format_args!("worker spawn: {:?}", error.kind()),
+                        );
+                        self.on_paste_finished(
+                            session_id,
+                            PasteOutcome::Failed(
+                                "Не удалось запустить вставку. Фраза доступна в трее.".into(),
+                            ),
+                        );
+                    }
                 }
             }
             AsrUiEvent::Failed { session_id, error } if session_id == self.active_session_id => {
@@ -849,13 +858,24 @@ impl AppCoordinator {
             return;
         }
         self.join_paste_worker();
-        if let PasteOutcome::ClipboardLocked(error) = outcome {
-            log_event(
-                LogLevel::Warn,
-                "clipboard",
-                "Automatic paste or clipboard restore did not complete",
-            );
-            self.session_status = Some(OverlayPhase::Error(error));
+        match outcome {
+            PasteOutcome::Failed(error) => {
+                log_event(
+                    LogLevel::Warn,
+                    "clipboard",
+                    "Automatic input did not complete",
+                );
+                self.session_status = Some(OverlayPhase::Error(error));
+            }
+            PasteOutcome::SentRestoreFailed => {
+                self.session_status = Some(OverlayPhase::Notice(
+                    "Ввод отправлен. Не удалось восстановить буфер обмена.".into(),
+                ));
+            }
+            PasteOutcome::EmptySkipped
+            | PasteOutcome::PastedRestored
+            | PasteOutcome::SentWithoutClipboard
+            | PasteOutcome::SentClipboardChanged => {}
         }
         self.end_session();
     }
