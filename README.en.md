@@ -46,6 +46,7 @@
 </p>
 
 <p>
+  <a href="https://sefga.github.io/dictor-tinyasr/"><strong>Landing Page</strong></a> ·
   <a href="https://dkaraush.github.io/tinyasr/web/"><strong>Live TinyASR WASM Demo</strong></a> ·
   <a href="https://github.com/sefga/dictor-tinyasr/discussions">Discussions</a> ·
   <a href="#privacy-network--security-faq">Security / FAQ</a>
@@ -137,7 +138,7 @@ During dictation, a compact non-activating floating mini-panel displays the mic 
 - **macOS (Apple Silicon, `v0.3.0`):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.zip) · preview with Issue #3 fix: [`macos-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1)
 - **Linux x86_64 (preview):** [`linux-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1) (`.deb`, `.tar.gz`, `glibc 2.39+`; build `glibc 2.35+` / `AppImage` with `bash scripts/build-linux.sh`)
 - **Android (preview):** [`android-v0.1.0-rc.3`](https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3) — see [android/README.md](android/README.md)
-- **All releases & checksums:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases)
+- **All releases & checksums:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases) · [Landing Page](https://sefga.github.io/dictor-tinyasr/)
 
 **Quick start:**
 - **Windows:** No installer needed — run `dictor.exe`, focus any text field, press **`Ctrl + Win`**, and speak. Data lives in `%APPDATA%\TinyASR Desktop`.

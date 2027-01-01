@@ -39,6 +39,7 @@
 </p>
 
 <p>
+  <a href="https://sefga.github.io/dictor-tinyasr/"><strong>项目主页</strong></a> ·
   <a href="https://dkaraush.github.io/tinyasr/web/"><strong>TinyASR 在线 WASM 演示</strong></a> ·
   <a href="https://github.com/sefga/dictor-tinyasr/discussions">讨论区</a>
 </p>

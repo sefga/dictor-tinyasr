@@ -46,6 +46,7 @@
 </p>
 
 <p>
+  <a href="https://sefga.github.io/dictor-tinyasr/"><strong>Сайт (лендинг)</strong></a> ·
   <a href="https://dkaraush.github.io/tinyasr/web/"><strong>Живое WASM-демо TinyASR</strong></a> ·
   <a href="https://github.com/sefga/dictor-tinyasr/discussions">Обсуждения</a> ·
   <a href="#приватность-сеть-и-безопасность-faq">Безопасность / FAQ</a>
@@ -137,7 +138,7 @@
 - **macOS Apple Silicon (`v0.3.0`):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.zip) · предрелиз с фиксом Issue #3: [`macos-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1)
 - **Linux x86_64 (тест):** [`linux-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1) (`.deb`, `.tar.gz`, `glibc 2.39+`; сборка под `glibc 2.35+` и `AppImage` — через `bash scripts/build-linux.sh`)
 - **Android (тест):** [`android-v0.1.0-rc.3`](https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3) — [android/README.md](android/README.md)
-- **Все релизы и суммы:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases)
+- **Все релизы и суммы:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases) · [Лендинг проекта](https://sefga.github.io/dictor-tinyasr/)
 
 **Быстрый старт:**
 - **Windows:** установка не нужна — запустите `dictor.exe`, нажмите **`Ctrl + Win`** в любом поле ввода и говорите. Данные: `%APPDATA%\TinyASR Desktop`.
