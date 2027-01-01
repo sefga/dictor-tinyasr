@@ -1,0 +1,32 @@
+name: "Предложение функции / Feature Request"
+description: Предложить улучшение, поддержку новой ОС или сценария работы
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу нужно решить?
+      placeholder: Опишите сценарий использования или проблему
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      placeholder: Как это должно работать с точки зрения пользователя
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Целевая платформа
+      multiple: true
+      options:
+        - Windows (x64)
+        - macOS (Apple Silicon)
+        - Linux (x86_64)
+        - Android
+        - Все платформы
+    validations:
+      required: false

@@ -31,24 +31,31 @@
 <p>
   <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe"><img src="assets/badges/download-windows.svg" alt="Скачать для Windows — dictor.exe (x64)" height="68" /></a>
   &nbsp;&nbsp;
-  <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Скачать для Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Скачать для Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
   <br />
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3"><img src="https://img.shields.io/badge/Android-Тестовый_APK-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Скачать тестовую версию для Android" height="40" /></a>
   &nbsp;&nbsp;
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1"><img src="https://img.shields.io/badge/Linux-Тестовая_сборка-FCC624?style=for-the-badge&amp;logo=linux&amp;logoColor=111827" alt="Скачать тестовую сборку для Linux x86_64" height="40" /></a>
   <br />
   <sub>
-    Актуальный релиз: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Последний релиз" valign="middle" /></a> ·
-    Mac ZIP: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip"><code>Dictor-macos-arm64.zip</code></a> ·
+    Windows (`latest`): <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Последний релиз" valign="middle" /></a> ·
+    Mac: <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/v0.3.0"><code>v0.3.0</code></a> (<a href="https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1">preview <code>v0.4.0-rc.1</code></a>) ·
     Из репозитория: <a href="dist/dictor.exe"><code>dist/dictor.exe</code></a> ·
-    <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
+    <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
   </sub>
+</p>
+
+<p>
+  <a href="https://dkaraush.github.io/tinyasr/web/"><strong>Живое WASM-демо TinyASR</strong></a> ·
+  <a href="https://github.com/sefga/dictor-tinyasr/discussions">Обсуждения</a> ·
+  <a href="#приватность-сеть-и-безопасность-faq">Безопасность / FAQ</a>
 </p>
 
 <p>
   <a href="#как-выглядит-диктор">Интерфейс</a> ·
   <a href="#возможности">Возможности</a> ·
   <a href="#скачать-и-запустить">Скачать</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#похожие-проекты">Похожие проекты</a> ·
   <a href="#нейросеть-и-стек">Стек</a> ·
   <a href="#локальная-сборка-из-исходников">Сборка</a> ·
@@ -126,11 +133,11 @@
 
 ## Скачать и запустить
 
-- **Windows 10/11 x64:** [`dictor.exe`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · зеркало в репозитории: [`dist/dictor.exe`](dist/dictor.exe)
-- **macOS Apple Silicon:** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip)
+- **Windows 10/11 x64 (`v0.3.2`):** [`dictor.exe`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/dictor.exe) · зеркало в репозитории: [`dist/dictor.exe`](dist/dictor.exe) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt)
+- **macOS Apple Silicon (`v0.3.0`):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.zip) · предрелиз с фиксом Issue #3: [`macos-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1)
 - **Linux x86_64 (тест):** [`linux-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1) (`.deb`, `.tar.gz`, `glibc 2.39+`; сборка под `glibc 2.35+` и `AppImage` — через `bash scripts/build-linux.sh`)
 - **Android (тест):** [`android-v0.1.0-rc.3`](https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3) — [android/README.md](android/README.md)
-- **Все файлы и суммы:** [GitHub Releases (`latest`)](https://github.com/sefga/dictor-tinyasr/releases/latest) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt)
+- **Все релизы и суммы:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases)
 
 **Быстрый старт:**
 - **Windows:** установка не нужна — запустите `dictor.exe`, нажмите **`Ctrl + Win`** в любом поле ввода и говорите. Данные: `%APPDATA%\TinyASR Desktop`.
@@ -147,6 +154,29 @@
   - Архив: `tar -xzf Dictor-linux-x86_64.tar.gz && ./Dictor-linux-x86_64/dictor --settings` (нужны GTK 4.6+ и ALSA; для PipeWire/PulseAudio — соответствующий плагин ALSA).
 
 Рядом с бинарником настройки и базы не создаются.
+
+---
+
+## Приватность, сеть и безопасность (FAQ)
+
+- **Куда программа ходит в сеть?**
+  Аудио, текст речи, нажатия клавиш и телеметрия **никогда не отправляются** в сеть. Единственное сетевое обращение на Windows, macOS и Linux — отключаемая read-only проверка и загрузка официальных релизов из GitHub Releases раз в 24 часа. На Android разрешения `INTERNET` нет вообще.
+- **Проверка `dictor.exe` (`v0.3.2`) и контрольные суммы:**
+  - SHA-256 `dictor.exe` (`v0.3.2`): `f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1` ([`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt))
+  - [Страница VirusTotal для SHA-256 `v0.3.2`](https://www.virustotal.com/gui/file/f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1) — *относится только к указанному SHA-256 Windows `v0.3.2` и не гарантирует абсолютную безопасность. Если отчёт ещё отсутствует в кэше VirusTotal, загрузите локальный `dictor.exe` вручную.*
+  - Политика безопасности и приватный канал сообщений об уязвимостях: [`SECURITY.md`](SECURITY.md).
+- **Почему предупреждают Windows SmartScreen и macOS Gatekeeper?**
+  Dictor бесплатен и собирается без платного EV-сертификата Windows и без нотаризации Apple (`ad-hoc` подпись). На Windows нажмите **«Подробнее → Выполнить в любом случае»**; на macOS используйте инструкцию выше (`Конфиденциальность и безопасность → Всё равно открыть` либо `xattr -dr com.apple.quarantine /Applications/Dictor.app`).
+- **Как проверить, что ничего лишнего не вшито?**
+  Все исходники открыты под `GPL-3.0-or-later`, веса лежат в `assets/models/`, а сборка полностью воспроизводима локально (см. раздел ниже).
+
+---
+
+## Roadmap
+
+- **Стабильные релизы `0.4.0` для macOS и Linux:** живая приёмка предрелизов `macos-v0.4.0-rc.1` и `linux-v0.4.0-rc.1`.
+- **Версия `0.5` — мультиязычность по запросу:** встроенные `tinylid` (автоопределение языка) и `tinypar` (разбиение длинных текстов на абзацы), плюс опциональная докачка и ручной импорт языковых паков `tinyasr` (`ES`, `DE`, `FR`, `ZH`, `JA`, `KO`, `AR`, `TR` и др.) с сохранением встроенной `en-ru-uk`.
+- **Живое GIF-демо в README:** сценарий записи подготовлен в [`docs/DEMO_GUIDE.md`](docs/DEMO_GUIDE.md).
 
 ---
 
@@ -228,12 +258,11 @@ bash scripts/build-macos-app.sh --package # + .zip и .dmg в dist/
 ```
 
 <details>
-<summary><b>Постоянная подпись релизов <code>.app</code> (чтобы не сбрасывались права macOS)</b></summary>
+<summary><b>Постоянная подпись локальных сборок <code>.app</code> (чтобы не сбрасывались права macOS)</b></summary>
 
-Без Apple Developer ID релизы собираются с `ad-hoc` подписью (`-`), из-за чего при обновлении меняется `CDHash` и сбрасывается *Accessibility*. Чтобы сохранять права:
+Без Apple Developer ID сборки подписываются `ad-hoc` (`-`), из-за чего при обновлении меняется `CDHash` и сбрасывается *Accessibility*. Чтобы сохранять права при локальной сборке:
 1. Создайте сертификат *Code Signing* в **Связка ключей** (или используйте `Developer ID Application`).
-2. Экспортируйте его в `cert.p12` с паролем и закодируйте: `base64 -i cert.p12 | pbcopy`.
-3. Добавьте секреты GitHub Actions: `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD` и (необязательно) `MACOS_SIGN_IDENTITY`. Без `MACOS_CERT_P12` используется `ad-hoc`.
+2. Задайте его при локальной упаковке через `scripts/build-macos-app.sh` (см. комментарии внутри скрипта). Релизы собираются локально без автоматических сборок на сервере.
 
 </details>
 

@@ -31,11 +31,16 @@
 <p>
   <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe"><img src="assets/badges/download-windows.svg" alt="Descargar para Windows — dictor.exe (x64)" height="68" /></a>
   &nbsp;&nbsp;
-  <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Descargar para Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Descargar para Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
   <br />
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3"><img src="https://img.shields.io/badge/Android-APK_de_prueba-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android APK" height="40" /></a>
   &nbsp;&nbsp;
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1"><img src="https://img.shields.io/badge/Linux-Compilación_de_prueba-FCC624?style=for-the-badge&amp;logo=linux&amp;logoColor=111827" alt="Linux build" height="40" /></a>
+</p>
+
+<p>
+  <a href="https://dkaraush.github.io/tinyasr/web/"><strong>Demo WASM en vivo (TinyASR)</strong></a> ·
+  <a href="https://github.com/sefga/dictor-tinyasr/discussions">Discussions</a>
 </p>
 
 </div>

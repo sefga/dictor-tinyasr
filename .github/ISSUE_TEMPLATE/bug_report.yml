@@ -1,0 +1,65 @@
+name: "Отчёт об ошибке / Bug Report"
+description: Сообщить о сбое, ошибке вставки, распознавания или интерфейса
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Пожалуйста, **не прикладывайте личные аудиозаписи, полные логи или конфиденциальный текст речи**.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Операционная система / OS
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - macOS (Apple Silicon)
+        - Linux (X11)
+        - Linux (Wayland)
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Dictor / тег релиза
+      placeholder: "Например: v0.3.2, macos-v0.4.0-rc.1, linux-v0.4.0-rc.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Режим языка
+      options:
+        - Авто (RU + EN)
+        - Русский (RU)
+        - English (EN)
+        - Не применимо
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Запустить Dictor
+        2. Нажать Ctrl + Win в ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Ожидаемое и фактическое поведение
+      placeholder: Что должно было произойти и что произошло на самом деле
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Обезличенный фрагмент app.log (необязательно)
+      description: Не публикуйте полный лог, личные пути (имя пользователя), аудиофайлы или расшифрованный текст.
+      render: text
+    validations:
+      required: false

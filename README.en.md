@@ -31,24 +31,31 @@
 <p>
   <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe"><img src="assets/badges/download-windows.svg" alt="Download for Windows — dictor.exe (x64)" height="68" /></a>
   &nbsp;&nbsp;
-  <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Download for Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
+  <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg"><img src="assets/badges/download-macos.svg" alt="Download for Mac — Dictor-macos-arm64.dmg (Apple Silicon)" height="68" /></a>
   <br />
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3"><img src="https://img.shields.io/badge/Android-Preview_APK-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download Android preview APK" height="40" /></a>
   &nbsp;&nbsp;
   <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1"><img src="https://img.shields.io/badge/Linux-Preview_Build-FCC624?style=for-the-badge&amp;logo=linux&amp;logoColor=111827" alt="Download Linux x86_64 preview build" height="40" /></a>
   <br />
   <sub>
-    Latest release: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Latest release" valign="middle" /></a> ·
-    Mac ZIP: <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip"><code>Dictor-macos-arm64.zip</code></a> ·
+    Windows (`latest`): <a href="https://github.com/sefga/dictor-tinyasr/releases/latest"><img src="https://img.shields.io/github/v/release/sefga/dictor-tinyasr?display_name=tag&amp;label=latest&amp;color=2563EB" alt="Latest release" valign="middle" /></a> ·
+    Mac: <a href="https://github.com/sefga/dictor-tinyasr/releases/tag/v0.3.0"><code>v0.3.0</code></a> (<a href="https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1">preview <code>v0.4.0-rc.1</code></a>) ·
     Repo binary: <a href="dist/dictor.exe"><code>dist/dictor.exe</code></a> ·
-    <a href="https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
+    <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a>
   </sub>
+</p>
+
+<p>
+  <a href="https://dkaraush.github.io/tinyasr/web/"><strong>Live TinyASR WASM Demo</strong></a> ·
+  <a href="https://github.com/sefga/dictor-tinyasr/discussions">Discussions</a> ·
+  <a href="#privacy-network--security-faq">Security / FAQ</a>
 </p>
 
 <p>
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#download--run">Download</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#related-projects">Related Projects</a> ·
   <a href="#tech-stack--weak-cpu-design">Stack</a> ·
   <a href="#build-from-source">Build</a> ·
@@ -126,11 +133,11 @@ During dictation, a compact non-activating floating mini-panel displays the mic 
 
 ## Download & Run
 
-- **Windows 10/11 x64:** [`dictor.exe`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/dictor.exe) · repo mirror: [`dist/dictor.exe`](dist/dictor.exe)
-- **macOS (Apple Silicon):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/Dictor-macos-arm64.zip)
+- **Windows 10/11 x64 (`v0.3.2`):** [`dictor.exe`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/dictor.exe) · repo mirror: [`dist/dictor.exe`](dist/dictor.exe) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt)
+- **macOS (Apple Silicon, `v0.3.0`):** [`Dictor-macos-arm64.dmg`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg) · [`Dictor-macos-arm64.zip`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.zip) · preview with Issue #3 fix: [`macos-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1)
 - **Linux x86_64 (preview):** [`linux-v0.4.0-rc.1`](https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1) (`.deb`, `.tar.gz`, `glibc 2.39+`; build `glibc 2.35+` / `AppImage` with `bash scripts/build-linux.sh`)
 - **Android (preview):** [`android-v0.1.0-rc.3`](https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3) — see [android/README.md](android/README.md)
-- **All assets & checksums:** [GitHub Releases (`latest`)](https://github.com/sefga/dictor-tinyasr/releases/latest) · [`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/latest/download/SHA256SUMS.txt)
+- **All releases & checksums:** [GitHub Releases](https://github.com/sefga/dictor-tinyasr/releases)
 
 **Quick start:**
 - **Windows:** No installer needed — run `dictor.exe`, focus any text field, press **`Ctrl + Win`**, and speak. Data lives in `%APPDATA%\TinyASR Desktop`.
@@ -147,6 +154,29 @@ During dictation, a compact non-activating floating mini-panel displays the mic 
   - Tarball: `tar -xzf Dictor-linux-x86_64.tar.gz && ./Dictor-linux-x86_64/dictor --settings` (requires GTK 4.6+ and ALSA; PipeWire/PulseAudio ALSA plugin for modern desktops).
 
 No config or database is created next to the executable.
+
+---
+
+## Privacy, Network & Security (FAQ)
+
+- **What network requests does Dictor make?**
+  Audio, transcripts, keystrokes, and telemetry are **never sent** anywhere. The only network request on Windows, macOS, and Linux is a toggleable read-only update check against GitHub Releases every 24 hours. Android does not even declare the `INTERNET` permission.
+- **Verifying `dictor.exe` (`v0.3.2`) & checksums:**
+  - SHA-256 of `dictor.exe` (`v0.3.2`): `f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1` ([`SHA256SUMS.txt`](https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt))
+  - [VirusTotal page for `v0.3.2` SHA-256](https://www.virustotal.com/gui/file/f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1) — *applies only to this exact Windows `v0.3.2` hash and does not guarantee absolute safety. If no cached scan exists, upload your local `dictor.exe` manually.*
+  - Security policy & private vulnerability reporting: [`SECURITY.md`](SECURITY.md).
+- **Why do Windows SmartScreen and macOS Gatekeeper warn?**
+  Dictor is free open-source software without a paid Windows EV certificate or Apple notarization (`ad-hoc` signed). On Windows click **More info → Run anyway**; on macOS follow the steps above (**Privacy & Security → Open Anyway** or `xattr -dr com.apple.quarantine /Applications/Dictor.app`).
+- **How can I audit the binary?**
+  All source code is open under `GPL-3.0-or-later`, model weights live in `assets/models/`, and every build is reproducible locally (see below).
+
+---
+
+## Roadmap
+
+- **Stable `0.4.0` releases for macOS & Linux:** live verification of `macos-v0.4.0-rc.1` and `linux-v0.4.0-rc.1`.
+- **`0.5` — multilingual packs & helpers:** bundled `tinylid` (language ID) and `tinypar` (paragraph splitting) plus optional download and offline import of `tinyasr` language packs (`ES`, `DE`, `FR`, `ZH`, `JA`, `KO`, `AR`, `TR`, etc.) while keeping `en-ru-uk` built in.
+- **Short GIF demo:** recording guide prepared in [`docs/DEMO_GUIDE.md`](docs/DEMO_GUIDE.md).
 
 ---
 
@@ -228,12 +258,11 @@ bash scripts/build-macos-app.sh --package # + creates .zip and .dmg in dist/
 ```
 
 <details>
-<summary><b>Persistent code signing for macOS releases (keep Accessibility permissions across updates)</b></summary>
+<summary><b>Persistent code signing for local <code>.app</code> builds (keep Accessibility permissions across updates)</b></summary>
 
-Without an Apple Developer ID, CI builds are `ad-hoc` signed (`-`), so each update changes `CDHash` and macOS resets *Accessibility*. To preserve permissions:
+Without an Apple Developer ID, builds are `ad-hoc` signed (`-`), so each update changes `CDHash` and macOS resets *Accessibility*. To preserve permissions during local builds:
 1. Create a Code Signing certificate in **Keychain Access** (or use `Developer ID Application`).
-2. Export it as password-protected `cert.p12` and base64-encode it: `base64 -i cert.p12 | pbcopy`.
-3. Add GitHub Actions secrets: `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, and optional `MACOS_SIGN_IDENTITY`. Without `MACOS_CERT_P12`, CI falls back to `ad-hoc` signing.
+2. Pass it when packaging locally with `scripts/build-macos-app.sh` (see script comments). Releases are built locally without automated cloud builds.
 
 </details>
 
