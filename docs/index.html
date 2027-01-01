@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dictor — локальная офлайн-диктовка на чистом Rust</title>
+  <meta name="description" content="Бесплатная офлайн-замена Wispr Flow: диктовка и расшифровка аудио на чистом Rust (TinyASR + Silero VAD), 0 ГБ VRAM, один файл для Windows, macOS и Linux." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Dictor">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <span class="brand-name">Dictor</span>
+      </a>
+      <nav class="header-nav" aria-label="Навигация">
+        <a href="#preview" data-i18n="nav_preview">Интерфейс</a>
+        <a href="#security" data-i18n="nav_security">Безопасность</a>
+        <a href="#faq" data-i18n="nav_faq">FAQ</a>
+        <a href="https://github.com/sefga/dictor-tinyasr" data-i18n="nav_github">GitHub</a>
+        <button id="lang-toggle" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-inner">
+        <p class="eyebrow" data-i18n="hero_eyebrow">100% офлайн · Открытый код GPL-3.0 · 0 ГБ VRAM</p>
+        <h1 data-i18n="hero_title">Голос в текст в любом окне — локально и без подписок</h1>
+        <p class="hero-lead" data-i18n="hero_lead">
+          Бесплатная офлайн-замена Wispr Flow на чистом Rust. Один компактный файл (~37 МиБ) со встроенной моделью TinyASR (en-ru-uk) и Silero VAD — без Python, Electron, FFmpeg и видеокарты.
+        </p>
+
+        <div class="download-primary" id="primary-download">
+          <a id="primary-btn" class="btn btn-primary" href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/dictor.exe">
+            <span id="primary-btn-text" data-i18n="dl_win_primary">Скачать для Windows (x64 · v0.3.2)</span>
+          </a>
+          <p id="primary-meta" class="download-meta" data-i18n="dl_win_meta">
+            Единый портативный dictor.exe (37,3 МиБ) · Windows 10/11
+          </p>
+        </div>
+
+        <div class="platform-links" aria-label="Все платформы">
+          <a class="chip" data-os="windows" href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/dictor.exe">
+            <span data-i18n="chip_win">Windows x64 · v0.3.2</span>
+          </a>
+          <a class="chip" data-os="macos" href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.0/Dictor-macos-arm64.dmg">
+            <span data-i18n="chip_mac">macOS arm64 · v0.3.0</span>
+          </a>
+          <a class="chip chip-muted" data-os="macos-rc" href="https://github.com/sefga/dictor-tinyasr/releases/tag/macos-v0.4.0-rc.1">
+            <span data-i18n="chip_mac_rc">macOS preview · v0.4.0-rc.1</span>
+          </a>
+          <a class="chip chip-muted" data-os="linux" href="https://github.com/sefga/dictor-tinyasr/releases/tag/linux-v0.4.0-rc.1">
+            <span data-i18n="chip_linux">Linux x86_64 preview · v0.4.0-rc.1</span>
+          </a>
+          <a class="chip chip-muted" data-os="android" href="https://github.com/sefga/dictor-tinyasr/releases/tag/android-v0.1.0-rc.3">
+            <span data-i18n="chip_android">Android preview · v0.1.0-rc.3</span>
+          </a>
+        </div>
+
+        <noscript>
+          <p class="noscript-note">
+            Документация / Docs: <a href="https://github.com/sefga/dictor-tinyasr/blob/master/README.md">README (Русский)</a> ·
+            <a href="https://github.com/sefga/dictor-tinyasr/blob/master/README.en.md">README (English)</a>
+          </p>
+        </noscript>
+
+        <div class="hero-actions">
+          <a class="text-link" href="https://dkaraush.github.io/tinyasr/web/" data-i18n="try_wasm">Попробовать движок TinyASR в браузере →</a>
+          <a class="text-link" href="https://github.com/sefga/dictor-tinyasr/releases" data-i18n="all_downloads">Downloads / все релизы →</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="preview">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="preview_title">Как выглядит Диктор</h2>
+          <p data-i18n="preview_sub">Скриншоты Windows v0.3.2. На macOS используется нативный AppKit, на Linux — GTK4.</p>
+        </div>
+        <div class="gallery">
+          <figure class="card shot">
+            <img src="assets/dictor-settings.png" alt="Окно настроек Dictor" loading="lazy" />
+            <figcaption data-i18n="shot_settings">Настройки: горячая клавиша Ctrl + Win, режим, язык, микрофон с индикатором сигнала и обновления.</figcaption>
+          </figure>
+          <figure class="card shot">
+            <img src="assets/dictor-file.png" alt="Распознавание аудиофайлов в Dictor" loading="lazy" />
+            <figcaption data-i18n="shot_file">Импорт аудио: WAV, MP3, M4A, OGG, FLAC, OPUS, WEBM — с прогрессом, отменой и сохранением в UTF-8 TXT.</figcaption>
+          </figure>
+          <figure class="card shot shot-narrow">
+            <img src="assets/dictor-tray.png" alt="Меню Dictor в системном трее" loading="lazy" />
+            <figcaption data-i18n="shot_tray">Системный трей: быстрый доступ к настройкам, импорту, последним 10 фразам и восстановлению записи.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <h2 data-i18n="features_title">Почему Dictor</h2>
+        <div class="grid-3">
+          <div class="card feature">
+            <h3 data-i18n="feat1_t">Полная приватность</h3>
+            <p data-i18n="feat1_d">Микрофон и распознавание работают строго на вашем CPU. Аудио, текст и телеметрия никогда не покидают устройство.</p>
+          </div>
+          <div class="card feature">
+            <h3 data-i18n="feat2_t">Работает на слабых ПК</h3>
+            <p data-i18n="feat2_d">0 ГБ VRAM, без Electron и Python. Один нативный бинарник (~37 МиБ) с адаптацией потоков под слабые процессоры.</p>
+          </div>
+          <div class="card feature">
+            <h3 data-i18n="feat3_t">Вставка в любое окно</h3>
+            <p data-i18n="feat3_d">Удержание или короткое нажатие горячей клавиши, живая мини-панель без потери фокуса и восстановление буфера обмена.</p>
+          </div>
+        </div>
+        <p class="stats-note">
+          <a href="https://github.com/sefga/dictor-tinyasr#dictor--локальная-расшифровка-речи-и-офлайн-диктовка" data-i18n="downloads_stats">Смотреть актуальный счётчик Downloads и README на GitHub →</a>
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="security">
+      <div class="container">
+        <h2 data-i18n="sec_title">Прозрачность и проверка сборок</h2>
+        <p class="section-lead" data-i18n="sec_lead">
+          Релизные файлы собираются из открытого кода под лицензией GPL-3.0-or-later. Перед запуском можно проверить контрольную сумму именно вашей версии.
+        </p>
+        <div class="grid-3">
+          <div class="card feature">
+            <h3>SHA-256 (Windows v0.3.2)</h3>
+            <code class="hash">f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1</code>
+            <p class="card-links">
+              <a href="https://github.com/sefga/dictor-tinyasr/releases/download/v0.3.2/SHA256SUMS.txt">SHA256SUMS.txt (v0.3.2)</a>
+            </p>
+          </div>
+          <div class="card feature">
+            <h3>VirusTotal (v0.3.2)</h3>
+            <p data-i18n="vt_desc">Относится только к указанному SHA-256 Windows v0.3.2 и не гарантирует абсолютную безопасность. Если отчёт ещё не в кэше, загрузите локальный dictor.exe вручную.</p>
+            <p class="card-links">
+              <a href="https://www.virustotal.com/gui/file/f491642b7875162c86d8667fdf95862b34778f17e58c81545813f44fad282ce1" data-i18n="vt_link">Открыть страницу SHA-256 в VirusTotal →</a>
+            </p>
+          </div>
+          <div class="card feature">
+            <h3 data-i18n="src_t">Открытые исходники и политика</h3>
+            <p data-i18n="src_d">Весь код, лицензии зависимостей и описание модели угроз открыты для аудита и самостоятельной сборки.</p>
+            <p class="card-links">
+              <a href="https://github.com/sefga/dictor-tinyasr/blob/master/SECURITY.md">SECURITY.md</a> ·
+              <a href="https://github.com/sefga/dictor-tinyasr/blob/master/LICENSE">LICENSE</a> ·
+              <a href="https://github.com/sefga/dictor-tinyasr/blob/master/THIRD_PARTY_LICENSES.md" data-i18n="licenses_link">Лицензии</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="faq">
+      <div class="container faq-wrap">
+        <h2 data-i18n="faq_title">Частые вопросы</h2>
+
+        <details class="faq-item">
+          <summary data-i18n="faq1_q">Почему Windows SmartScreen или macOS Gatekeeper показывает предупреждение?</summary>
+          <p data-i18n="faq1_a">
+            Проект бесплатный и распространяется без платного EV-сертификата Windows и платной нотаризации Apple (macOS-сборки подписаны ad-hoc). На Windows нажмите «Подробнее → Выполнить в любом случае». На macOS перетащите Dictor.app в /Applications, затем откройте «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть» либо выполните в Терминале: <code>xattr -dr com.apple.quarantine /Applications/Dictor.app</code>.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faq2_q">Куда программа ходит в сеть?</summary>
+          <p data-i18n="faq2_a">
+            Аудио и текст речи никуда не отправляются. Единственный сетевой запрос на Windows, macOS и Linux — отключаемая read-only проверка новых версий в GitHub Releases раз в 24 часа. На Android разрешения INTERNET нет вообще.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faq3_q">Нужна ли видеокарта или постоянный интернет?</summary>
+          <p data-i18n="faq3_a">
+            Нет. Модель TinyASR (en-ru-uk) и Silero VAD уже встроены в исполняемый файл. Программа работает на обычном процессоре без GPU и без подключения к сети.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faq4_q">Где хранятся настройки и записи?</summary>
+          <p data-i18n="faq4_a">
+            Рядом с исполняемым файлом ничего не создаётся. Данные лежат в системной папке профиля: <code>%APPDATA%\TinyASR Desktop</code> (Windows), <code>~/Library/Application Support/TinyASR Desktop</code> (macOS) и <code>~/.local/share/TinyASR Desktop</code> (Linux).
+          </p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        <span data-i18n="footer_prefix">На базе открытого движка</span>
+        <a href="https://github.com/dkaraush/tinyasr">TinyASR</a>
+        <span data-i18n="footer_mid">(Telegram / @dkaraush) и</span>
+        <a href="https://github.com/snakers4/silero-vad">Silero VAD</a>.
+        <span data-i18n="footer_license">Лицензия GPL-3.0-or-later.</span>
+      </p>
+      <div class="footer-links">
+        <a href="https://github.com/sefga/dictor-tinyasr">GitHub</a>
+        <a href="https://github.com/sefga/dictor-tinyasr/discussions">Discussions</a>
+        <a href="https://github.com/sefga/dictor-tinyasr/issues">Issues</a>
+        <a href="https://github.com/sefga/dictor-tinyasr/blob/master/README.md">README RU</a>
+        <a href="https://github.com/sefga/dictor-tinyasr/blob/master/README.en.md">README EN</a>
+        <button id="lang-toggle-footer" class="lang-btn" type="button">EN</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
